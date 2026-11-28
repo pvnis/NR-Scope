@@ -2,7 +2,7 @@
 """Sliding-window trajectory fit (offline test): in each window, RANSAC + robust least squares of a constant-velocity
 trajectory to all detections (bistatic excess range, speed, angle) of the TRS and DM-RS streams of one run; the fitted
 position at the window centre is scored against the lidar truth, with a time-shifted chance level.
-Run from paper_prec (its python): winfit.py RUN W0 W1 [win_s step_s]"""
+Run from sensing/tracker: winfit.py RUN W0 W1 [win_s step_s K sig1,sig2]; receiver 2 = the run's rx2 (another receiver or the second stream)"""
 import csv, json, sys, numpy as np
 sys.path[:0] = ["sim", "tracking_baselines"]
 import track as TK
@@ -13,25 +13,29 @@ KMAX = int(sys.argv[6]) if len(sys.argv) > 6 else 5
 Z = 1.0; rng = np.random.default_rng(0)
 st = json.load(open(RUN + "/settings.json")); t0 = float(st["t0_unix"])
 G = np.array(st["gnb"], float); R = np.array(st["rx"], float); bore = float(st["boresight_deg"]); L0 = np.linalg.norm(G - R)
-def dets(mf, sig_a):
+# receiver 2: the run's rx2 / boresight2 (a second receiver elsewhere, or = rx for the second stream of the same receiver)
+RXS = [(R, bore), (np.array(st.get("rx2", st["rx"]), float), float(st.get("boresight2_deg", st["boresight_deg"])))]
+def dets(mf, sig_a, ri):
     unix = [float(q["unix_s"]) for q in csv.DictReader(open(RUN + "/" + mf + ".time.csv"))]; out = []
     for l, u in zip([l for l in open(RUN + "/" + mf) if not l.startswith("#")], unix):
         v = l.strip().split(","); nb, nf, nm, na = int(v[12]), int(v[13]), int(v[14]), int(v[15]); t = u - float(v[8]) / 2
         if not W0 - WIN <= t <= W1 + WIN: continue
         off = 21 + nb * nf; A = np.array(v[off + nm * 4: off + nm * 4 + na * 5], float).reshape(-1, 5)
         for a in A:
-            if abs(a[1]) >= 0.3 and a[0] >= 4: out.append((t, a[0], a[1], a[2], sig_a))
+            if abs(a[1]) >= 0.3 and a[0] >= 4: out.append((t, a[0], a[1], a[2], sig_a, ri))
     return out
-D = np.array(dets("map2d.csv", 6.0) + dets("map2d_rx2.csv", 10.0))   # columns: t, excess, speed, angle, sigma_angle
+SIG = [float(x) for x in (sys.argv[7].split(",") if len(sys.argv) > 7 else ("6", "10"))]   # angle sigma of receiver/stream 1, 2
+D = np.array(dets("map2d.csv", SIG[0], 0) + dets("map2d_rx2.csv", SIG[1], 1))   # columns: t, excess, speed, angle, sigma_angle, receiver
 print("detections kept (|v| >= 0.3 m/s, range >= 4 m): %d" % len(D))
-def pred(p, t, tc):   # p = x0, y0, vx, vy at the window centre tc
+def pred(p, d, tc):   # p = x0, y0, vx, vy at the window centre tc; each detection with its own receiver (column 5)
+    t = d[:, 0]; Rr = np.array([RXS[int(i)][0] for i in d[:, 5]]); Br = np.array([RXS[int(i)][1] for i in d[:, 5]])
     x = np.c_[p[0] + p[2] * (t - tc), p[1] + p[3] * (t - tc), np.full(len(t), Z)]; V = np.c_[np.full(len(t), p[2]), np.full(len(t), p[3]), np.zeros(len(t))]
-    dg, dr = x - G, x - R; ng, nr = np.linalg.norm(dg, axis=1), np.linalg.norm(dr, axis=1)
-    e = ng + nr - L0; s = -0.5 * np.sum(V * (dg / ng[:, None] + dr / nr[:, None]), 1)
-    a = (np.degrees(np.arctan2(x[:, 1] - R[1], x[:, 0] - R[0])) - bore + 180) % 360 - 180
+    dg, dr = x - G, x - Rr; ng, nr = np.linalg.norm(dg, axis=1), np.linalg.norm(dr, axis=1)
+    e = ng + nr - np.linalg.norm(G - Rr, axis=1); s = -0.5 * np.sum(V * (dg / ng[:, None] + dr / nr[:, None]), 1)
+    a = (np.degrees(np.arctan2(x[:, 1] - Rr[:, 1], x[:, 0] - Rr[:, 0])) - Br + 180) % 360 - 180
     return e, s, a
 def resid(p, d, tc):
-    e, s, a = pred(p, d[:, 0], tc)
+    e, s, a = pred(p, d, tc)
     return np.r_[(d[:, 1] - e) / 1.0, (d[:, 2] - s) / 0.2, ((d[:, 3] - a + 180) % 360 - 180) / d[:, 4]]
 def fit_one(d, pos, ok, tc):
     best, bn = None, 0
@@ -41,7 +45,7 @@ def fit_one(d, pos, ok, tc):
         v = (pos[j] - pos[i]) / (d[j, 0] - d[i, 0])
         if np.hypot(*v) > 3.0: continue   # people: < 3 m/s
         p = np.r_[pos[i] + v * (tc - d[i, 0]), v]
-        e, s, a = pred(p, d[:, 0], tc)
+        e, s, a = pred(p, d, tc)
         inl = (np.abs(d[:, 1] - e) <= 3) & (np.abs(d[:, 2] - s) <= 0.5) & (np.abs((d[:, 3] - a + 180) % 360 - 180) <= 25)
         if inl.sum() > bn: bn, best = int(inl.sum()), (p, inl)
     if best is None or bn < 4: return None, None, bn
@@ -52,7 +56,7 @@ def fit(tc, K=KMAX):   # sequential RANSAC: up to K trajectories, each with its 
     if len(d) < 4: return out
     pos = []
     for row in d:
-        p = TK.localize(row[1], row[3], G, R, bore); pos.append(None if p is None else np.asarray(p)[:2])
+        p = TK.localize(row[1], row[3], G, RXS[int(row[5])][0], RXS[int(row[5])][1]); pos.append(None if p is None else np.asarray(p)[:2])
     pos = np.array(pos, dtype=object); keep = np.ones(len(d), bool)
     for _ in range(K):
         ok = [i for i in np.flatnonzero(keep) if pos[i] is not None]

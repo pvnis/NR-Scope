@@ -1,0 +1,12 @@
+{
+ "recording": {
+  "chunks": "/mnt/mydrive/field/20261128_151928_sunrise_632_4ch_cont_tabletdl_iq_chunks",
+  "lidar": "/home/sens/GIOVANNI/real/cubotron_28_11/lidar_walk1_2rx",
+  "session": "/home/sens/GIOVANNI/real/cubotron_28_11/session.json",
+  "cart": "/home/sens/GIOVANNI/real/cart.json",
+  "t_rec": "2026-11-28 15:19:48.755",
+  "iq_offset_s": 0.0,
+  "truth": "",
+  "site": "cubotron_epfl"
+ }
+}

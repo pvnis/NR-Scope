@@ -8,11 +8,14 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cfg as C, los
 
 
-def run(cfg, geo, cap_trs, cap_dmrs, truth, name):
+def run(cfg, geo, cap_trs, cap_dmrs, truth, name, geo2=None):
+    """Two captures as the tracker's receivers 1 and 2: the same receiver (geo, its TRS and DM-RS streams), or with geo2
+    a second receiver elsewhere (its own position and boresight, ground truth and line-of-sight map pd_grids_rx2.npz)."""
     P = cfg["paths"]; out = os.path.join(P["paper"], "logs", name); tmp = out + "_rx2tmp"
-    G = ["--origin", "%.8f,%.8f" % geo["origin"], "--gnb", "%.8f,%.8f" % geo["gnb"], "--rx", "%.8f,%.8f" % geo["rx"],
-         "--boresight", "%.3f" % geo["boresight"], "--gnb-h", "%g" % geo["gnb_h"], "--rx-h", "%g" % geo["rx_h"], "--scene", "site:" + cfg["recording"]["site"]]
-    for d, cap in ((out, cap_trs), (tmp, cap_dmrs)):
+    def args(g):   # one import frame for both: the first receiver's origin
+        return ["--origin", "%.8f,%.8f" % geo["origin"], "--gnb", "%.8f,%.8f" % g["gnb"], "--rx", "%.8f,%.8f" % g["rx"],
+                "--boresight", "%.3f" % g["boresight"], "--gnb-h", "%g" % g["gnb_h"], "--rx-h", "%g" % g["rx_h"], "--scene", "site:" + cfg["recording"]["site"]]
+    for d, cap, G in ((out, cap_trs, args(geo)), (tmp, cap_dmrs, args(geo2 or geo))):
         shutil.rmtree(d, ignore_errors=True)
         r = subprocess.run([P["python"], "sim/import_capture.py", cap, "--truth", truth, *G, "--name", name, "--out", d], cwd=P["paper"], capture_output=True, text=True)
         if r.returncode != 0:
@@ -20,8 +23,12 @@ def run(cfg, geo, cap_trs, cap_dmrs, truth, name):
     for a, b in (("map2d.csv", "map2d_rx2.csv"), ("map2d.csv.time.csv", "map2d_rx2.csv.time.csv"),
                  ("ground_truth.csv", "ground_truth_rx2.csv"), ("ground_truth_cars.csv", "ground_truth_rx2_cars.csv")):
         shutil.copy(os.path.join(tmp, a), os.path.join(out, b))
+    t = json.load(open(os.path.join(tmp, "settings.json")))
+    if geo2:   # the second receiver's line-of-sight map, from its own import folder
+        json.dump(dict(origin=list(geo["origin"]), geometry=geo2), open(os.path.join(tmp, "geometry_origin.json"), "w"), indent=1)
+        los.write(cfg, tmp); shutil.copy(os.path.join(tmp, "pd_grids.npz"), os.path.join(out, "pd_grids_rx2.npz"))
     shutil.rmtree(tmp)
-    s = json.load(open(os.path.join(out, "settings.json"))); s["rx2"] = s["rx"]; s["boresight2_deg"] = s["boresight_deg"]
+    s = json.load(open(os.path.join(out, "settings.json"))); s["rx2"] = t["rx"]; s["boresight2_deg"] = t["boresight_deg"]
     json.dump(s, open(os.path.join(out, "settings.json"), "w"), indent=1)
     json.dump(dict(origin=list(geo["origin"]), geometry=geo), open(os.path.join(out, "geometry_origin.json"), "w"), indent=1)
     g = los.write(cfg, out)
