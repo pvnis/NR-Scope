@@ -3,7 +3,7 @@
 trajectory to all detections (bistatic excess range, speed, angle) of the TRS and DM-RS streams of one run; the fitted
 position at the window centre is scored against the lidar truth, with a time-shifted chance level.
 Run from sensing/tracker: winfit.py RUN W0 W1 [win_s step_s K sig1,sig2]; receiver 2 = the run's rx2 (another receiver or the second stream)"""
-import csv, json, sys, numpy as np
+import csv, json, os, sys, numpy as np
 sys.path[:0] = ["sim", "tracking_baselines"]
 import track as TK
 from scipy.optimize import least_squares
@@ -15,9 +15,10 @@ st = json.load(open(RUN + "/settings.json")); t0 = float(st["t0_unix"])
 G = np.array(st["gnb"], float); R = np.array(st["rx"], float); bore = float(st["boresight_deg"]); L0 = np.linalg.norm(G - R)
 # receiver 2: the run's rx2 / boresight2 (a second receiver elsewhere, or = rx for the second stream of the same receiver)
 RXS = [(R, bore), (np.array(st.get("rx2", st["rx"]), float), float(st.get("boresight2_deg", st["boresight_deg"])))]
-def dets(mf, sig_a, ri):
-    unix = [float(q["unix_s"]) for q in csv.DictReader(open(RUN + "/" + mf + ".time.csv"))]; out = []
-    for l, u in zip([l for l in open(RUN + "/" + mf) if not l.startswith("#")], unix):
+def dets(mf, sig_a, ri, run=None):
+    run = run or RUN
+    unix = [float(q["unix_s"]) for q in csv.DictReader(open(run + "/" + mf + ".time.csv"))]; out = []
+    for l, u in zip([l for l in open(run + "/" + mf) if not l.startswith("#")], unix):
         v = l.strip().split(","); nb, nf, nm, na = int(v[12]), int(v[13]), int(v[14]), int(v[15]); t = u - float(v[8]) / 2
         if not W0 - WIN <= t <= W1 + WIN: continue
         off = 21 + nb * nf; A = np.array(v[off + nm * 4: off + nm * 4 + na * 5], float).reshape(-1, 5)
@@ -25,7 +26,13 @@ def dets(mf, sig_a, ri):
             if abs(a[1]) >= 0.3 and a[0] >= 4: out.append((t, a[0], a[1], a[2], sig_a, ri))
     return out
 SIG = [float(x) for x in (sys.argv[7].split(",") if len(sys.argv) > 7 else ("6", "10"))]   # angle sigma of receiver/stream 1, 2
-D = np.array(dets("map2d.csv", SIG[0], 0) + dets("map2d_rx2.csv", SIG[1], 1))   # columns: t, excess, speed, angle, sigma_angle, receiver
+D = dets("map2d.csv", SIG[0], 0) + dets("map2d_rx2.csv", SIG[1], 1)
+# env EXTRA=RUN2 (same frame and receivers, e.g. the other stream type) and EXTRA_SIG=s1,s2 (0 leaves that stream out): more streams in the fit
+if os.environ.get("EXTRA"):
+    XS = [float(x) for x in os.environ.get("EXTRA_SIG", "10,30").split(",")]
+    for mf, sg, ri in (("map2d.csv", XS[0], 0), ("map2d_rx2.csv", XS[1], 1)):
+        if sg > 0: D += dets(mf, sg, ri, os.environ["EXTRA"])
+D = np.array(D)   # columns: t, excess, speed, angle, sigma_angle, receiver
 print("detections kept (|v| >= 0.3 m/s, range >= 4 m): %d" % len(D))
 def pred(p, d, tc):   # p = x0, y0, vx, vy at the window centre tc; each detection with its own receiver (column 5)
     t = d[:, 0]; Rr = np.array([RXS[int(i)][0] for i in d[:, 5]]); Br = np.array([RXS[int(i)][1] for i in d[:, 5]])
