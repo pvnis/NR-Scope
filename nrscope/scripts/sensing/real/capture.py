@@ -48,18 +48,31 @@ def truth(cfg, out):
         # movers' one, and tracks with the same name (a trailing number or "(n)" stripped: "GIO", "GIO 2") are one target
         lab = os.path.join(rec["lidar"], "labels.json"); lab = json.load(open(lab)).get("tracks", {}) if os.path.exists(lab) else {}
         base = lambda nm: re.sub(r"[\s(]*\d+\)?\s*$", "", nm.strip()).lower()
-        named = {}
+        # a name with "+" ("gio + raph"): people walking together, one lidar track -> it belongs to each of them
+        persons_of = {}
         for k, v in lab.items():
             if v.get("cls") != "ignore" and v.get("name", "").strip():
-                named.setdefault(base(v["name"]), []).append(int(k))
-        merge = {i: min(ids) for ids in named.values() for i in ids}
+                persons_of[int(k)] = sorted({base(q) for q in re.split(r"\+", v["name"]) if q.strip()})
+        own, alln = {}, {}
+        for k, ps in persons_of.items():
+            for q in ps:
+                alln.setdefault(q, []).append(k)
+                if len(ps) == 1: own.setdefault(q, []).append(k)
+        tid_of, used = {}, set()
+        nxt = max([int(k) for k in lab] + [0]) + 1
+        for q in sorted(alln):   # each person: the smallest id among their own tracks (unique), else a new id
+            c = min(own.get(q, []), default=None)
+            if c is None or c in used:
+                c = nxt; nxt += 1
+            tid_of[q] = c; used.add(c)
         tgt = {}   # target id -> [class, [(t, x, y) in the lidar frame]]
         for tr in json.load(open(os.path.join(rec["lidar"], "movers.json")))["tracks"]:
             lv = lab.get(str(tr["id"]), {})
             if lv.get("cls") == "ignore":
                 continue
-            cls = lv.get("cls") or tr.get("cls") or "person"; tid = merge.get(tr["id"], tr["id"])
-            tgt.setdefault(tid, [cls, []])[1].extend((float(t), float(x), float(y)) for t, x, y in tr["path"])
+            cls = lv.get("cls") or tr.get("cls") or "person"
+            for tid in ([tid_of[q] for q in persons_of[tr["id"]]] if tr["id"] in persons_of else [tr["id"]]):
+                tgt.setdefault(tid, [cls, []])[1].extend((float(t), float(x), float(y)) for t, x, y in tr["path"])
         # gaps between the pieces of one labelled target (lidar lost it, e.g. far away): straight-line positions every
         # 0.1 s, for gaps up to recording.truth_interp_s seconds at a walking speed <= truth_interp_vmax (0: off)
         gmax, n_fill = float(rec.get("truth_interp_s", 0) or 0), 0
