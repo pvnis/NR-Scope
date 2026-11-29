@@ -952,6 +952,8 @@ def localize_and_score(rows, geo, object_m=OBJECT_M, tracker="ekf", cfg=None, ha
         fi = pc["fair_ids"]
         cars_out.append(dict(car=k, maps_in_view=ee["maps"], n_pos=len(ee["errs"]),
                              pos_rmse_m=rms(ee["errs"]), pos_median_m=med(ee["errs"]),
+                             # detection coverage: share of the maps in view whose nearest located detection is within XY_HIT_M of the body
+                             det_coverage=sum(e <= XY_HIT_M + half_len.get(k, 0.0) for e in ee["errs"]) / ee["maps"] if ee["maps"] else None,
                              coverage=pc["covered"] / pc["maps"] if pc["maps"] else None,
                              group_coverage=pc["grouped"] / pc["maps"] if pc["maps"] else None,
                              switches=max(0, len(pc["ids"]) - 1),

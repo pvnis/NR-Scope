@@ -8,6 +8,17 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cfg as C, los
 
 
+
+def copy_truth(src_dir, dst, kind, t0_dst):
+    """Copy a stream's ground_truth[_cars].csv into the merged run, re-timed to the run's clock: each import writes its truth
+    relative to ITS OWN first map (t0_unix), while the merged run times every stream's maps by UTC against the first
+    stream's t0_unix. Without this the truth of streams 2..N is shifted by the difference of the first-map times."""
+    dt = float(json.load(open(os.path.join(src_dir, "settings.json")))["t0_unix"]) - t0_dst
+    with open(os.path.join(src_dir, kind)) as f, open(dst, "w") as g:
+        g.write(f.readline())
+        for line in f:
+            t, rest = line.split(",", 1); g.write("%.6f,%s" % (float(t) + dt, rest))
+
 def run(cfg, geo, cap_trs, cap_dmrs, truth, name, geo2=None):
     """Two captures as the tracker's receivers 1 and 2: the same receiver (geo, its TRS and DM-RS streams), or with geo2
     a second receiver elsewhere (its own position and boresight, ground truth and line-of-sight map pd_grids_rx2.npz)."""
@@ -20,9 +31,11 @@ def run(cfg, geo, cap_trs, cap_dmrs, truth, name, geo2=None):
         r = subprocess.run([P["python"], "sim/import_capture.py", cap, "--truth", truth, *G, "--name", name, "--out", d], cwd=P["paper"], capture_output=True, text=True)
         if r.returncode != 0:
             raise RuntimeError("import_capture failed for %s:\n%s" % (cap, (r.stdout + r.stderr)[-1500:]))
-    for a, b in (("map2d.csv", "map2d_rx2.csv"), ("map2d.csv.time.csv", "map2d_rx2.csv.time.csv"),
-                 ("ground_truth.csv", "ground_truth_rx2.csv"), ("ground_truth_cars.csv", "ground_truth_rx2_cars.csv")):
+    for a, b in (("map2d.csv", "map2d_rx2.csv"), ("map2d.csv.time.csv", "map2d_rx2.csv.time.csv")):
         shutil.copy(os.path.join(tmp, a), os.path.join(out, b))
+    t0_1 = float(json.load(open(os.path.join(out, "settings.json")))["t0_unix"])
+    for a, b in (("ground_truth.csv", "ground_truth_rx2.csv"), ("ground_truth_cars.csv", "ground_truth_rx2_cars.csv")):
+        copy_truth(tmp, os.path.join(out, b), a, t0_1)
     t = json.load(open(os.path.join(tmp, "settings.json")))
     if geo2:   # the second receiver's line-of-sight map, from its own import folder
         json.dump(dict(origin=list(geo["origin"]), geometry=geo2), open(os.path.join(tmp, "geometry_origin.json"), "w"), indent=1)
@@ -53,9 +66,10 @@ def run_multi(cfg, streams, truth, name):
         g_los = los.write(cfg, d)
         if k == 1:
             S = json.load(open(os.path.join(out, "settings.json"))); seen = float(g_los.mean()); continue
-        for a, b in (("map2d.csv", "map2d_rx%d.csv"), ("map2d.csv.time.csv", "map2d_rx%d.csv.time.csv"), ("ground_truth.csv", "ground_truth_rx%d.csv"),
-                     ("ground_truth_cars.csv", "ground_truth_rx%d_cars.csv"), ("pd_grids.npz", "pd_grids_rx%d.npz")):
-            shutil.copy(os.path.join(d, a), os.path.join(out, b % k if "%d" in b else b))
+        for a, b in (("map2d.csv", "map2d_rx%d.csv"), ("map2d.csv.time.csv", "map2d_rx%d.csv.time.csv"), ("pd_grids.npz", "pd_grids_rx%d.npz")):
+            shutil.copy(os.path.join(d, a), os.path.join(out, b % k))
+        for a, b in (("ground_truth.csv", "ground_truth_rx%d.csv"), ("ground_truth_cars.csv", "ground_truth_rx%d_cars.csv")):
+            copy_truth(d, os.path.join(out, b % k), a, float(S["t0_unix"]))
         t = json.load(open(os.path.join(d, "settings.json"))); S["rx%d" % k] = t["rx"]; S["boresight%d_deg" % k] = t["boresight_deg"]; shutil.rmtree(d)
     json.dump(S, open(os.path.join(out, "settings.json"), "w"), indent=1)
     json.dump(dict(origin=list(geo0["origin"]), geometry=geo0, streams=[g for _, g in streams]), open(os.path.join(out, "geometry_origin.json"), "w"), indent=1)
