@@ -16,14 +16,14 @@ HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import cfg as C, calib, estimates, sense, capture, importer
 
 
-def run(c, name, maps_only=False):
+def run(c, name, maps_only=False, streams=("trs", "dmrs")):
     rec = c["recording"]; D = C.recording_dir(c); os.makedirs(D, exist_ok=True); geo = C.geometry(c); res = dict(name=name, time=time.strftime("%Y-%m-%d %H:%M:%S"), config=c, geometry=geo)
     truth = rec["truth"] or os.path.join(D, "truth_lidar.csv")
     if not rec["truth"] and not maps_only:
         res["truth_rows"] = capture.truth(c, truth)
     res["aoa_cal_deg"], res["aoa_cal_source"] = calib.get(c)
     caps = {}
-    for s in ("trs", "dmrs"):
+    for s in streams:
         e, ok, n = estimates.build(c, s); res["estimates_" + s] = "%d/%d" % (ok, n)
         sd = os.path.join(D, "sense_%s_%s" % (name, s)); shutil.rmtree(sd, ignore_errors=True)
         y, ok, n = sense.run(c, s, res["aoa_cal_deg"], sd); res["sensed_" + s] = "%d/%d" % (ok, n)
@@ -56,9 +56,10 @@ def summary(res):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--config"); ap.add_argument("--set", nargs="+", action="extend", default=[]); ap.add_argument("--name", default="fused"); ap.add_argument("--maps-only", action="store_true")
+    ap.add_argument("--streams", default="trs,dmrs", help="with --maps-only: which streams to build (e.g. trs)")
     a = ap.parse_args(); c = C.load(a.config, a.set)
     try:
-        res = run(c, a.name, a.maps_only)
+        res = run(c, a.name, a.maps_only, tuple(a.streams.split(",")) if a.maps_only else ("trs", "dmrs"))
     except Exception as e:
         res = dict(name=a.name, config=c, FAILED=str(e)[-1500:])
     with open(os.path.join(C.recording_dir(c), "results.jsonl"), "a") as f:
