@@ -18,8 +18,13 @@ CAL = []; PWR = []
 for k in KS:
     os.environ.update(USE_DMRS="0", USE_CSI="0", MINPRB="48")
     sys.argv = ["so_light.py", "%s/b%d" % (CHD, k), "/tmp/aoa_cal_%d.bin" % os.getpid()]; g = {"__file__": "/home/sens/GIOVANNI/NR-Scope/nrscope/scripts/sensing/so_light.py", "__name__": "x"}; sys.path.insert(0, "/home/sens/GIOVANNI/NR-Scope/nrscope/scripts/sensing")
-    with contextlib.redirect_stdout(io.StringIO()): exec(compile(open(g["__file__"]).read(), "so_light", "exec"), g)
-    TRS = g["TRS"]; t_ = np.array([x[0] for x in TRS]); R0 = TRS[0][3]
+    try:   # a chunk so_light cannot process (e.g. too few TRS records) is skipped, not fatal
+        with contextlib.redirect_stdout(io.StringIO()): exec(compile(open(g["__file__"]).read(), "so_light", "exec"), g)
+        TRS = g["TRS"]
+        if len(TRS) < 8: raise ValueError("%d TRS records" % len(TRS))
+    except Exception as e:
+        print("chunk %2d: skipped (%s: %s)" % (k, type(e).__name__, str(e)[:80]), flush=True); continue
+    t_ = np.array([x[0] for x in TRS]); R0 = TRS[0][3]
     po = np.polyfit(t_, np.unwrap([np.angle(np.vdot(R0, x[3])) for x in TRS]), 3)
     Rb = np.mean([x[3] * np.exp(-1j * np.polyval(po, x[0])) for x in TRS], 0)          # 4 x L, direct path at range 0
     h = Rb.sum(1); m = np.arange(4)
