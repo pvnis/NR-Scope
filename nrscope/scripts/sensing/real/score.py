@@ -23,9 +23,10 @@ def main(run_dir, A):
             for m, u in zip(maps, unix):
                 m["t_end"] = u - float(st["t0_unix"]); m["t"] = m["t_end"] - m["t_span"] / 2
         W = A.get("t_window_unix")
-        if W:   # track and score only inside the window (cfg tracker.t_window_unix): maps and truth cut alike
-            lo, hi = W[0] - float(st["t0_unix"]), W[1] - float(st["t0_unix"])
-            maps = [m for m in maps if lo <= m["t"] <= hi]; truth = {k: v for k, v in truth.items() if lo <= k <= hi}
+        if W:   # track and score only inside the window(s) (cfg tracker.t_window_unix: [t0, t1] or [[t0, t1], ...]): maps and truth cut alike
+            Ws = [[w0 - float(st["t0_unix"]), w1 - float(st["t0_unix"])] for w0, w1 in (W if isinstance(W[0], (list, tuple)) else [W])]
+            inw = lambda x: any(a_ <= x <= b_ for a_, b_ in Ws); lo, hi = min(w[0] for w in Ws), max(w[1] for w in Ws)
+            maps = [m for m in maps if inw(m["t"])]; truth = {k: v for k, v in truth.items() if inw(k)}
             sh = float(A.get("truth_shift_s") or 0)
             if sh:   # chance control: the truth moved in time (cyclic inside the window), detections and tracks unchanged
                 ks = sorted(truth); new = {}
