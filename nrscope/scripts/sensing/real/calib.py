@@ -17,7 +17,9 @@ def get(cfg):
         sel = ",".join(sorted((re.search(r"b(\d+)$", d).group(1) for d in glob.glob(ch + "/b*") if re.search(r"b\d+$", d)), key=int))
     d = C.recording_dir(cfg); os.makedirs(d, exist_ok=True)
     tag = sel.replace(",", "-") if len(sel) < 40 else "n%d" % len(sel.split(","))
-    cache = os.path.join(d, "aoa_cal_%s_p%g_s%g.json" % (tag, cfg["sensing"]["aoa_cal_max_power_dev_db"], cfg["sensing"]["aoa_cal_max_spread_deg"]))
+    # the calibration depends on the receiver's pose (the gNB direction on the array axis): part of the cache key
+    L = json.load(open(cfg["recording"]["session"]))["lidar"]; pose = "%.6f_%.6f_%.1f" % (L["lat"], L["lon"], L["heading"])
+    cache = os.path.join(d, "aoa_cal_%s_p%g_s%g_%s.json" % (tag, cfg["sensing"]["aoa_cal_max_power_dev_db"], cfg["sensing"]["aoa_cal_max_spread_deg"], pose))
     if os.path.exists(cache):
         return json.load(open(cache))["aoa_cal_deg"], cache
     env = dict(os.environ, AOA_MAX_POWER_DEV_DB=str(cfg["sensing"]["aoa_cal_max_power_dev_db"]), AOA_MAX_SPREAD_DEG=str(cfg["sensing"]["aoa_cal_max_spread_deg"]))
