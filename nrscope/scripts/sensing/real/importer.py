@@ -35,6 +35,33 @@ def run(cfg, geo, cap_trs, cap_dmrs, truth, name, geo2=None):
     return out, float(g.mean())
 
 
+def run_multi(cfg, streams, truth, name):
+    """N captures as the tracker's streams 1..N (central fusion): streams = [(cap, geo), ...], each with its receiver's
+    position and boresight; stream k >= 2 -> map2d_rxk.csv, ground_truth_rxk.csv, pd_grids_rxk.npz (its line of sight),
+    settings rxk / boresightk_deg. One import frame: the first stream's origin."""
+    P = cfg["paths"]; out = os.path.join(P["paper"], "logs", name); geo0 = streams[0][1]
+    def args(g):
+        return ["--origin", "%.8f,%.8f" % geo0["origin"], "--gnb", "%.8f,%.8f" % g["gnb"], "--rx", "%.8f,%.8f" % g["rx"],
+                "--boresight", "%.3f" % g["boresight"], "--gnb-h", "%g" % g["gnb_h"], "--rx-h", "%g" % g["rx_h"], "--scene", "site:" + cfg["recording"]["site"]]
+    S = None
+    for k, (cap, g) in enumerate(streams, 1):
+        d = out if k == 1 else out + "_s%dtmp" % k; shutil.rmtree(d, ignore_errors=True)
+        r = subprocess.run([P["python"], "sim/import_capture.py", cap, "--truth", truth, *args(g), "--name", name, "--out", d], cwd=P["paper"], capture_output=True, text=True)
+        if r.returncode != 0:
+            raise RuntimeError("import_capture failed for %s:\n%s" % (cap, (r.stdout + r.stderr)[-1500:]))
+        json.dump(dict(origin=list(geo0["origin"]), geometry=g), open(os.path.join(d, "geometry_origin.json"), "w"), indent=1)
+        g_los = los.write(cfg, d)
+        if k == 1:
+            S = json.load(open(os.path.join(out, "settings.json"))); seen = float(g_los.mean()); continue
+        for a, b in (("map2d.csv", "map2d_rx%d.csv"), ("map2d.csv.time.csv", "map2d_rx%d.csv.time.csv"), ("ground_truth.csv", "ground_truth_rx%d.csv"),
+                     ("ground_truth_cars.csv", "ground_truth_rx%d_cars.csv"), ("pd_grids.npz", "pd_grids_rx%d.npz")):
+            shutil.copy(os.path.join(d, a), os.path.join(out, b % k if "%d" in b else b))
+        t = json.load(open(os.path.join(d, "settings.json"))); S["rx%d" % k] = t["rx"]; S["boresight%d_deg" % k] = t["boresight_deg"]; shutil.rmtree(d)
+    json.dump(S, open(os.path.join(out, "settings.json"), "w"), indent=1)
+    json.dump(dict(origin=list(geo0["origin"]), geometry=geo0, streams=[g for _, g in streams]), open(os.path.join(out, "geometry_origin.json"), "w"), indent=1)
+    return out, seen
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(); ap.add_argument("cap_trs"); ap.add_argument("cap_dmrs"); ap.add_argument("truth"); ap.add_argument("name")
     ap.add_argument("--config"); ap.add_argument("--set", nargs="+", action="extend", default=[]); a = ap.parse_args(); c = C.load(a.config, a.set)

@@ -12,6 +12,7 @@ when their speeds differ by at most GROUP_SPEED_CELLS speed cells and their rang
 most 2 * object_m (the bistatic extent of an object of length object_m), transitively. Each
 group is one measurement, at its SNR-weighted centre.
 """
+import json
 import numpy as np
 from scipy.optimize import brentq, linear_sum_assignment
 from scipy.stats import chi2
@@ -257,6 +258,12 @@ EKF_DEFAULTS = dict(
     pd_learn_prior=5.0,    # extension: weight (in trials) of the prior p_d_rx2 in each cell
     pd_learn_deg=10.0,     # extension: cell size in angle seen from the receiver (deg)
     pd_learn_m=10.0,       # extension: cell size in distance from the receiver (m)       # extension: false detections per map of the second receiver/stream (0 = clutter, the paper default)        # elsewhere (a reflection can still reach it)
+    # central fusion of N streams (real data, 29 Nov): per-stream lists indexed by the stream number 1..N (frame's rxn);
+    # an entry 0 or a missing list keeps the paper's / two-stream behaviour above
+    stream_p_d=None,               # e.g. [0.4, 0.2, 0.4, 0.2]: P_D of each stream where it sees
+    stream_clutter=None,           # false detections per map of each stream
+    stream_sigma_theta_deg=None,   # angle sigma of each stream (deg)
+    pd_learn_streams=None,         # streams whose P_D is learned online (pd_learn); None = [2] (the two-stream default)
     view_gate="soft",      # several receivers, a track out of a receiver's view: off; "hard": none of its detections
                            # update it; "soft": only one with a position within view_gate_m of it
     view_gate_m=5.0,
@@ -314,9 +321,14 @@ def sqrtm2(A):
 def ekf_cfg(cfg=None):
     c = dict(EKF_DEFAULTS)
     c.update({k: v for k, v in (cfg or {}).items() if k in c and v not in (None, "")})
+    LISTS = ("stream_p_d", "stream_clutter", "stream_sigma_theta_deg", "pd_learn_streams")   # central fusion: per-stream lists (or None)
     for k in c:
-        if k not in ("model", "assoc", "view_gate"):
+        if k in LISTS:
+            c[k] = None if c[k] is None else [float(x) for x in (json.loads(c[k]) if isinstance(c[k], str) else c[k])]
+        elif k not in ("model", "assoc", "view_gate"):
             c[k] = float(c[k])
+    if c["pd_learn_streams"] is not None:
+        c["pd_learn_streams"] = [int(x) for x in c["pd_learn_streams"]]
     c["eot"] = int(c["eot"])
     c["ghost_map"] = int(c["ghost_map"])
     c["ghost_weaker"] = int(c["ghost_weaker"])
@@ -560,7 +572,10 @@ def run_ekf_tracker(frames, geo, cfg=None, walls=None, pd=None, buildings=()):
     kappa1 = {k: cfg["clutter"] / np.prod(CLUTTER_VOL[:k]) for k in (2, 3)}
     kappa2 = {k: (cfg["clutter_rx2"] or cfg["clutter"]) / np.prod(CLUTTER_VOL[:k]) for k in (2, 3)}
     tracks, out, next_id = [], [], 1
-    PDL = {}   # extension pd_learn: cell -> [hits, trials, time of the last update]
+    PDL = {}   # extension pd_learn: stream -> {cell -> [hits, trials, time of the last update]}
+    def stream_val(key, n):   # the per-stream value of a central-fusion list, or None (unset / 0)
+        v = cfg.get(key)
+        return float(v[n - 1]) if v and n - 1 < len(v) and v[n - 1] else None
     multi = len({fr[5] for fr in frames if len(fr) > 5}) > 1   # detection-level fusion of several receivers
     for fr in frames:
         t, meas, rb, sc = fr[:4]
@@ -568,8 +583,10 @@ def run_ekf_tracker(frames, geo, cfg=None, walls=None, pd=None, buildings=()):
         T, R, L, bore = geo_f
         grid = pd[fr[5] - 1] if pd and len(fr) > 5 else None
         rxn = fr[5] if len(fr) > 5 else 1
-        pd_s = cfg["p_d_rx2"] if (rxn == 2 and cfg["p_d_rx2"] > 0) else cfg["p_d"]   # this frame's stream P_D (extension; = p_d by default)
-        kappa = kappa2 if rxn == 2 else kappa1
+        pd_s = stream_val("stream_p_d", rxn) or (cfg["p_d_rx2"] if (rxn == 2 and cfg["p_d_rx2"] > 0) else cfg["p_d"])   # this frame's stream P_D
+        cl_s = stream_val("stream_clutter", rxn)
+        kappa = {k: cl_s / np.prod(CLUTTER_VOL[:k]) for k in (2, 3)} if cl_s else (kappa2 if rxn == 2 else kappa1)
+        learn = cfg["pd_learn"] > 0 and rxn in (cfg.get("pd_learn_streams") or [2]); PDLs = PDL.setdefault(rxn, {})
 
         def p_d(x):
             if grid is not None:
@@ -577,7 +594,7 @@ def run_ekf_tracker(frames, geo, cfg=None, walls=None, pd=None, buildings=()):
             else:
                 a = np.arctan2(x[1] - R[1], x[0] - R[0]) - bore
                 seen = abs((a + np.pi) % (2 * np.pi) - np.pi) <= np.deg2rad(FOV_DEG)
-            if seen and rxn == 2 and cfg["pd_learn"] > 0:   # extension: the learned P_D of this stream where the track is
+            if seen and learn:   # extension: the learned P_D of this stream where the track is
                 return pdl_get(x)
             return pd_s if seen else min(cfg["p_d_hidden"], pd_s)
 
@@ -586,13 +603,13 @@ def run_ekf_tracker(frames, geo, cfg=None, walls=None, pd=None, buildings=()):
                     int(np.floor(np.hypot(x[0] - R[0], x[1] - R[1]) / cfg["pd_learn_m"])))
 
         def pdl_get(x):
-            c = PDL.get(pdl_cell(x)); w = cfg["pd_learn_prior"]
+            c = PDLs.get(pdl_cell(x)); w = cfg["pd_learn_prior"]
             if c is None:
                 return pd_s
             f = np.exp(-(t - c[2]) / cfg["pd_learn_tau"])
             return float(np.clip((c[0] * f + w * pd_s) / (c[1] * f + w), 0.02, 0.95))
         Rz = np.diag([(cfg["r_range_bins"] * rb) ** 2, (cfg["r_speed_cells"] * sc) ** 2,
-                      np.deg2rad(cfg["sigma_theta_deg"]) ** 2])
+                      np.deg2rad(stream_val("stream_sigma_theta_deg", rxn) or cfg["sigma_theta_deg"]) ** 2])
         for tr in tracks:
             tr.r *= cfg["p_s"] ** (t - tr.t)
             tr.predict(t)
@@ -697,12 +714,12 @@ def run_ekf_tracker(frames, geo, cfg=None, walls=None, pd=None, buildings=()):
                     tr.exist(p_d(tr.x), lik[i][0], kappa[lik[i][1]])
                 elif id(tr) not in crossing:
                     tr.exist(p_d(tr.x))
-            if cfg["pd_learn"] > 0 and rxn == 2:   # extension: learn where this stream detects the confirmed tracks
+            if learn:   # extension: learn where this stream detects the confirmed tracks
                 for i, tr in enumerate(tracks):
                     a = np.arctan2(tr.x[1] - R[1], tr.x[0] - R[0]) - bore
                     if not tr.confirmed or abs((a + np.pi) % (2 * np.pi) - np.pi) > np.deg2rad(FOV_DEG):
                         continue
-                    c = PDL.setdefault(pdl_cell(tr.x), [0.0, 0.0, t]); f = np.exp(-(t - c[2]) / cfg["pd_learn_tau"])
+                    c = PDLs.setdefault(pdl_cell(tr.x), [0.0, 0.0, t]); f = np.exp(-(t - c[2]) / cfg["pd_learn_tau"])
                     c[0], c[1], c[2] = c[0] * f + (1.0 if i in lik else 0.0), c[1] * f + 1.0, t
         tracks = [tr for tr in tracks if tr.r >= cfg["r_delete"]]
         gated = set(used) if bp else {j for _, j in cache} | used  # explained by a track, so no new track

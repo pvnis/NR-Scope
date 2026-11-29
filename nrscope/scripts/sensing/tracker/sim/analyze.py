@@ -220,16 +220,21 @@ def summary(logdir, gate_bins=2.0, guard_ms=None, object_m=None, ekf=None, rx=1,
         settings = json.load(open(os.path.join(logdir, "settings.json")))
     except (OSError, ValueError):
         pass
-    if rx == "fused":   # the second receiver's rows, without tracks, then the first's with both
-        two = summary(logdir, gate_bins, guard_ms, object_m, ekf, rx=2, _more=False)
-        if not two.get("rows"):
+    if rx == "fused":   # every further stream's rows (map2d_rx2.csv, _rx3, ...), without tracks, then the first's with all (central fusion)
+        more = []
+        for k in range(2, 9):
+            if not settings.get("rx%d" % k) or not os.path.exists(os.path.join(logdir, "map2d_rx%d.csv" % k)):
+                break
+            sk = summary(logdir, gate_bins, guard_ms, object_m, ekf, rx=k, _more=False)
+            if sk.get("rows"):
+                more.append((sk["rows"], (settings["gnb"], settings["rx%d" % k], float(settings["boresight%d_deg" % k]))))
+        if not more:
             return dict(summary(logdir, gate_bins, guard_ms, object_m, ekf), error="no second receiver's maps")
-        geo2 = (settings["gnb"], settings["rx2"], float(settings["boresight2_deg"]))
-        return dict(summary(logdir, gate_bins, guard_ms, object_m, ekf, rx=1, _more=[(two["rows"], geo2)]), rx="fused")
-    suffix = "_rx2" if rx == 2 else ""
+        return dict(summary(logdir, gate_bins, guard_ms, object_m, ekf, rx=1, _more=more), rx="fused")
+    suffix = "_rx%d" % rx if rx != 1 else ""
     rx_settings = settings
-    if rx == 2:   # this receiver's place and array normal stand in for the first's
-        rx_settings = dict(settings, rx=settings.get("rx2"), boresight_deg=settings.get("boresight2_deg"))
+    if rx != 1:   # this stream's receiver place and array normal stand in for the first's
+        rx_settings = dict(settings, rx=settings.get("rx%d" % rx), boresight_deg=settings.get("boresight%d_deg" % rx))
     have_maps = os.path.exists(os.path.join(logdir, f"map2d{suffix}.csv"))
     have_truth = os.path.exists(os.path.join(logdir, f"ground_truth{suffix}.csv"))
     out = dict(logdir=logdir, settings=settings, have_maps=have_maps, have_truth=have_truth, rx=rx)

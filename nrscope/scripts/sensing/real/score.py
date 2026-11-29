@@ -36,7 +36,8 @@ def main(run_dir, A):
         return maps, truth, times
     analyze.load = load
     z = np.load(os.path.join(run_dir, "pd_grids.npz"))
-    zs = [z] + ([np.load(os.path.join(run_dir, "pd_grids_rx2.npz"))] if os.path.exists(os.path.join(run_dir, "pd_grids_rx2.npz")) else [])
+    import glob as _g
+    zs = [z] + [np.load(f) for f in sorted(_g.glob(os.path.join(run_dir, "pd_grids_rx*.npz")))]   # every other stream's receiver geometry
     def site_grids(logdir, scene, geos):   # one line-of-sight map per receiver geometry (pd_grids_rx2.npz: a second receiver elsewhere)
         out = []
         for g in geos:
