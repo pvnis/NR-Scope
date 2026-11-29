@@ -9,6 +9,7 @@
 // Build: g++ -O2 -std=c++17 -o rec_direct rec_direct.cpp -luhd -lpthread
 // Run (DPDK needs root): sudo ./rec_direct --dir D --duration 120 [--args ..] [--rate 122.88e6]
 //   [--freq 3750e6] [--gain 38] [--ant TX/RX0] [--channels 0,1,2,3] [--ram-gb 40] [--setup 1]
+//   --ant: one input for every channel, or one per channel in --channels order (e.g. TX/RX0,TX/RX0,RX1,TX/RX0)
 #include <uhd/usrp/multi_usrp.hpp>
 #include <uhd/utils/thread.hpp>
 #include <atomic>
@@ -57,6 +58,9 @@ int main(int argc, char** argv)
         chans.push_back(std::stoul(chs.substr(p, q - p))); p = q + 1;
     }
     const size_t nch = chans.size();
+    std::vector<std::string> ants;   // --ant: one for all channels, or a comma list (one per channel)
+    for (size_t p = 0; p <= ant.size();) { size_t q = ant.find(',', p); if (q == std::string::npos) q = ant.size(); ants.push_back(ant.substr(p, q - p)); p = q + 1; }
+    if (ants.size() != 1 && ants.size() != nch) { fprintf(stderr, "--ant: give one input or %zu (one per channel)\n", nch); return 2; }
     const uint64_t total = uint64_t(llround(duration * rate));  // samples per channel to record
     mkdir(dir.c_str(), 0755);
 
@@ -112,7 +116,7 @@ int main(int argc, char** argv)
     for (size_t i = 0; i < nch; i++) {
         usrp->set_rx_freq(uhd::tune_request_t(freq), chans[i]);
         usrp->set_rx_gain(gain, chans[i]);
-        usrp->set_rx_antenna(ant, chans[i]);
+        usrp->set_rx_antenna(ants.size() == 1 ? ants[0] : ants[i], chans[i]);
     }
     printf("rate %.3f Msps, freq %.3f MHz, gain %.1f dB, antenna %s, channels %s\n",
         usrp->get_rx_rate() / 1e6, usrp->get_rx_freq(chans[0]) / 1e6, usrp->get_rx_gain(chans[0]), ant.c_str(), chs.c_str());
