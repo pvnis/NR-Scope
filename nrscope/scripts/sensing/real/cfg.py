@@ -15,6 +15,8 @@ DEFAULTS = {
         "t_rec": "",           # UTC time the IQ start is counted from ("YYYY-mm-dd HH:MM:SS.fff")
         "iq_offset_s": 0.0,    # IQ start after t_rec (0 with the wall-clock recorder)
         "truth": "",           # ground-truth CSV (unix_s,id,lat,lon,cls); empty: built from the lidar movers
+        "truth_interp_s": 0.0,     # fill gaps between pieces of one labelled target up to this many s, straight line (0: off)
+        "truth_interp_vmax": 3.0,  # ... only if the implied speed is at most this (m/s)
         "site": "cubotron_epfl",   # sim/sites/<site>: buildings for the line-of-sight map and wall ghosts
     },
     "streams": {

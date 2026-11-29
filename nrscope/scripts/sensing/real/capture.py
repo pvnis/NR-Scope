@@ -53,16 +53,32 @@ def truth(cfg, out):
             if v.get("cls") != "ignore" and v.get("name", "").strip():
                 named.setdefault(base(v["name"]), []).append(int(k))
         merge = {i: min(ids) for ids in named.values() for i in ids}
+        tgt = {}   # target id -> [class, [(t, x, y) in the lidar frame]]
         for tr in json.load(open(os.path.join(rec["lidar"], "movers.json")))["tracks"]:
             lv = lab.get(str(tr["id"]), {})
             if lv.get("cls") == "ignore":
                 continue
             cls = lv.get("cls") or tr.get("cls") or "person"; tid = merge.get(tr["id"], tr["id"])
-            for t, x, y in tr["path"]:
+            tgt.setdefault(tid, [cls, []])[1].extend((float(t), float(x), float(y)) for t, x, y in tr["path"])
+        # gaps between the pieces of one labelled target (lidar lost it, e.g. far away): straight-line positions every
+        # 0.1 s, for gaps up to recording.truth_interp_s seconds at a walking speed <= truth_interp_vmax (0: off)
+        gmax, vmax = float(rec.get("truth_interp_s", 0) or 0), float(rec.get("truth_interp_vmax", 3.0)); n_fill = 0
+        for tid, (cls, P) in sorted(tgt.items()):
+            P.sort(); out = []
+            for i, (t, x, y) in enumerate(P):
+                out.append((t, x, y))
+                if gmax > 0 and i + 1 < len(P):
+                    t2, x2, y2 = P[i + 1]; dt = t2 - t
+                    if 0.5 < dt <= gmax and np.hypot(x2 - x, y2 - y) / dt <= vmax:
+                        for tt in np.arange(t + 0.1, t2 - 0.05, 0.1):
+                            w = (tt - t) / dt; out.append((tt, x + w * (x2 - x), y + w * (y2 - y))); n_fill += 1
+            for t, x, y in out:
                 if y < 0:   # only the lidar's front half (azimuth 0 = +y, within +-90 deg): points behind it are not truth
                     continue
                 e, n = x * np.cos(h) + y * np.sin(h), -x * np.sin(h) + y * np.cos(h)
                 f.write("%.3f,%d,%.8f,%.8f,%s\n" % (t, tid, L["lat"] + n / KY, L["lon"] + e / KX, cls)); n_ += 1
+        if gmax > 0:
+            print("truth: %d positions interpolated in gaps <= %g s (<= %g m/s)" % (n_fill, gmax, vmax))
     return n_
 
 
