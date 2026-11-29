@@ -62,9 +62,10 @@ def truth(cfg, out):
             tgt.setdefault(tid, [cls, []])[1].extend((float(t), float(x), float(y)) for t, x, y in tr["path"])
         # gaps between the pieces of one labelled target (lidar lost it, e.g. far away): straight-line positions every
         # 0.1 s, for gaps up to recording.truth_interp_s seconds at a walking speed <= truth_interp_vmax (0: off)
-        gmax, vmax = float(rec.get("truth_interp_s", 0) or 0), float(rec.get("truth_interp_vmax", 3.0)); n_fill = 0
+        gmax, n_fill = float(rec.get("truth_interp_s", 0) or 0), 0
+        vmax_of = lambda cls: float(rec.get("truth_interp_vmax_car", 15.0)) if cls in ("car", "bus", "truck", "vehicle") else float(rec.get("truth_interp_vmax", 3.0))
         for tid, (cls, P) in sorted(tgt.items()):
-            P.sort(); out = []
+            P.sort(); out = []; vmax = vmax_of(cls)
             for i, (t, x, y) in enumerate(P):
                 out.append((t, x, y))
                 if gmax > 0 and i + 1 < len(P):
@@ -78,7 +79,7 @@ def truth(cfg, out):
                 e, n = x * np.cos(h) + y * np.sin(h), -x * np.sin(h) + y * np.cos(h)
                 f.write("%.3f,%d,%.8f,%.8f,%s\n" % (t, tid, L["lat"] + n / KY, L["lon"] + e / KX, cls)); n_ += 1
         if gmax > 0:
-            print("truth: %d positions interpolated in gaps <= %g s (<= %g m/s)" % (n_fill, gmax, vmax))
+            print("truth: %d positions interpolated in gaps <= %g s (people <= %g m/s, vehicles <= %g m/s)" % (n_fill, gmax, vmax_of("person"), vmax_of("car")))
     return n_
 
 
