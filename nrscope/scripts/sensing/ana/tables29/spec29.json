@@ -61,31 +61,11 @@
      "D8": "/mnt/mydrive/field/real/lidar_2rx_walk2_car_tab/cap_ct_s8_dmrs",
      "D9": "/mnt/mydrive/field/real/lidar_2rx_walk2_car_tab/rx2_sens9/cap_ct_s9_dmrs"
     },
-    "noba": {
-     "T8": "/mnt/mydrive/field/real/lidar_2rx_walk2_car_tab/cap_ct_s8_trs",
-     "T9": "/mnt/mydrive/field/real/lidar_2rx_walk2_car_tab/rx2_sens9/cap_ct_s9_trs",
-     "D8": "/mnt/mydrive/field/real/lidar_2rx_walk2_car_tab/cap_ct_nobaf_s8_dmrs",
-     "D9": "/mnt/mydrive/field/real/lidar_2rx_walk2_car_tab/rx2_sens9/cap_ct_nobaf_s9_dmrs",
-     "groups": [
-      "dmrs",
-      "both"
-     ]
-    },
     "r40": {
      "T8": "/mnt/mydrive/field/real/lidar_2rx_walk2_car_tab/cap_tg_e2_dv02_t12_s8_trs",
      "T9": "/mnt/mydrive/field/real/lidar_2rx_walk2_car_tab/rx2_sens9/cap_tg_e2_dv02_t12_s9_trs",
      "D8": "/mnt/mydrive/field/real/lidar_2rx_walk2_car_tab/cap_ct_e2_ba_s8_dmrs",
      "D9": "/mnt/mydrive/field/real/lidar_2rx_walk2_car_tab/rx2_sens9/cap_ct_e2_ba_s9_dmrs"
-    },
-    "r40noba": {
-     "T8": "/mnt/mydrive/field/real/lidar_2rx_walk2_car_tab/cap_tg_e2_dv02_t12_s8_trs",
-     "T9": "/mnt/mydrive/field/real/lidar_2rx_walk2_car_tab/rx2_sens9/cap_tg_e2_dv02_t12_s9_trs",
-     "D8": "/mnt/mydrive/field/real/lidar_2rx_walk2_car_tab/cap_ct_e2_noba_s8_dmrs",
-     "D9": "/mnt/mydrive/field/real/lidar_2rx_walk2_car_tab/rx2_sens9/cap_ct_e2_noba_s9_dmrs",
-     "groups": [
-      "dmrs",
-      "both"
-     ]
     },
     "r40untuned": {
      "T8": "/mnt/mydrive/field/real/lidar_2rx_walk2_car_tab/cap_ct_e2_ba_s8_trs",
@@ -116,6 +96,16 @@
      "T9": "/mnt/mydrive/field/real/lidar_2rx_walk2_car_tab/rx2_sens9/cap_ct_s9_trs",
      "D8": "/mnt/mydrive/field/real/lidar_2rx_walk2_car_tab/cap_ct_e1_ba_s8_dmrs",
      "D9": "/mnt/mydrive/field/real/lidar_2rx_walk2_car_tab/rx2_sens9/cap_ct_e1_ba_s9_dmrs",
+     "groups": [
+      "dmrs",
+      "both"
+     ]
+    },
+    "raw": {
+     "T8": "/mnt/mydrive/field/real/lidar_2rx_walk2_car_tab/cap_ct_s8_trs",
+     "T9": "/mnt/mydrive/field/real/lidar_2rx_walk2_car_tab/rx2_sens9/cap_ct_s9_trs",
+     "D8": "/mnt/mydrive/field/real/lidar_2rx_walk2_car_tab/cap_ct_raw_s8_dmrs",
+     "D9": "/mnt/mydrive/field/real/lidar_2rx_walk2_car_tab/rx2_sens9/cap_ct_raw_s9_dmrs",
      "groups": [
       "dmrs",
       "both"
@@ -155,16 +145,6 @@
      "T9": "/mnt/mydrive/field/real/lidar_2rx_walk3_car_tab_low/rx2_sens9/cap_val_lw_e4_s9_trs",
      "D8": "/mnt/mydrive/field/real/lidar_2rx_walk3_car_tab_low/cap_lw_e4_ba_s8_dmrs",
      "D9": "/mnt/mydrive/field/real/lidar_2rx_walk3_car_tab_low/rx2_sens9/cap_lw_e4_ba_s9_dmrs"
-    },
-    "noba": {
-     "T8": "/mnt/mydrive/field/real/lidar_2rx_walk3_car_tab_low/cap_lw_s8_trs",
-     "T9": "/mnt/mydrive/field/real/lidar_2rx_walk3_car_tab_low/rx2_sens9/cap_lw_s9_trs",
-     "D8": "/mnt/mydrive/field/real/lidar_2rx_walk3_car_tab_low/cap_lw_nobaf_s8_dmrs",
-     "D9": "/mnt/mydrive/field/real/lidar_2rx_walk3_car_tab_low/rx2_sens9/cap_lw_nobaf_s9_dmrs",
-     "groups": [
-      "dmrs",
-      "both"
-     ]
     }
    }
   },
@@ -196,16 +176,6 @@
      "T9": "/mnt/mydrive/field/real/lidar_2rx_walk4_2_people_tab/rx2_sens9/cap_val_p2_e4_s9_trs",
      "D8": "/mnt/mydrive/field/real/lidar_2rx_walk4_2_people_tab/cap_p2_e4_ba_s8_dmrs",
      "D9": "/mnt/mydrive/field/real/lidar_2rx_walk4_2_people_tab/rx2_sens9/cap_p2_e4_ba_s9_dmrs"
-    },
-    "noba": {
-     "T8": "/mnt/mydrive/field/real/lidar_2rx_walk4_2_people_tab/cap_p2_s8_trs",
-     "T9": "/mnt/mydrive/field/real/lidar_2rx_walk4_2_people_tab/rx2_sens9/cap_p2_s9_trs",
-     "D8": "/mnt/mydrive/field/real/lidar_2rx_walk4_2_people_tab/cap_p2_nobaf_s8_dmrs",
-     "D9": "/mnt/mydrive/field/real/lidar_2rx_walk4_2_people_tab/rx2_sens9/cap_p2_nobaf_s9_dmrs",
-     "groups": [
-      "dmrs",
-      "both"
-     ]
     }
    }
   }
