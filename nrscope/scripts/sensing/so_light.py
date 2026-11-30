@@ -11,7 +11,7 @@ record_estimates file for NR-Scope's sensing_offline.
   TRS-beam sample (CSI_DT 6 ms, kept when the fit residual < CSI_MAXRES 0.3); CSI_REF=1 also uses them as references
   for the DM-RS (nearest of TRS or CSI-RS-derived sample).
 - INJ='range,speed,dB,angle;...': targets injected into every raw signal first (truth to <out>.truth.csv).
-usage: so_light.py <burst dir> <out.bin>   env MODE (notab | tab), PREC_IGNORE (0), ORACLE_OWN (0, sim: true precoder keys), ASSOC_EVAL (0, sim: association purity), FIG_DUMP (npz of antenna 0's H and HW), USE_DMRS (1), USE_CSI (0), CSI_SLOTS (2,10), CSI_REF (0), INJ, DIR"""
+usage: so_light.py <burst dir> <out.bin>   env MODE (notab | tab), RAW_DMRS (0; 1 = the DM-RS as measured, no TRS reference at all), PREC_IGNORE (0), ORACLE_OWN (0, sim: true precoder keys), ASSOC_EVAL (0, sim: association purity), FIG_DUMP (npz of antenna 0's H and HW), USE_DMRS (1), USE_CSI (0), CSI_SLOTS (2,10), CSI_REF (0), INJ, DIR"""
 import re, sys, os, struct, numpy as np, collections as C
 BD, OUTP = sys.argv[1].rstrip("/") + "/", sys.argv[2]; saved = list(sys.argv); os.environ["CH"] = "0,1,2,3"
 src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "gs_all.py")).read().split("Rz=C.defaultdict(list)")[0]
@@ -406,8 +406,10 @@ if USE and USE_OLD:
         Y = dedrift(t, undo_wsh(Y, shifts(a), -1.0)) * ramp
         if os.environ.get("FIG_DUMP"): FIGD.append((t, a, l, int(u), pm.copy(), (Y if FA else Y[0]).astype(np.complex64)))
         if u != 0 and not (MODE == "tab" and u == tab): continue   # FIG_ALL: dumped only
-        j = int(np.argmin(np.abs(TT - t)))
         kind = "blind" if u == 0 else "dec"
+        if os.environ.get("RAW_DMRS", "0") == "1":   # no anchoring of any kind: the DM-RS symbol as measured, never referenced
+            snaps.append((t, a, l, pm, Y, "dmrs")); nd += 1; SIDE.append((a, l, kind, u, pm, "ok")); continue   # to the TRS
+        j = int(np.argmin(np.abs(TT - t)))
         if abs(TT[j] - t) > 0.01: SIDE.append((a, l, kind, u, pm, "far")); continue
         R = (Rstatic * osc_model(t)) if REF_ST else REFS[j][1]; m = np.repeat(pm, 12); ok = m[1:] & m[:-1] & inside
         if os.environ.get("ALIGN", "0") == "1":   # off by default: the window moves are undone, so TRS and DM-RS share
