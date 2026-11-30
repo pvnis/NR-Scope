@@ -11,7 +11,7 @@ record_estimates file for NR-Scope's sensing_offline.
   TRS-beam sample (CSI_DT 6 ms, kept when the fit residual < CSI_MAXRES 0.3); CSI_REF=1 also uses them as references
   for the DM-RS (nearest of TRS or CSI-RS-derived sample).
 - INJ='range,speed,dB,angle;...': targets injected into every raw signal first (truth to <out>.truth.csv).
-usage: so_light.py <burst dir> <out.bin>   env MODE (notab | tab), RAW_DMRS (0; 1 = the DM-RS as measured, no TRS reference at all), PREC_IGNORE (0), ORACLE_OWN (0, sim: true precoder keys), ASSOC_EVAL (0, sim: association purity), FIG_DUMP (npz of antenna 0's H and HW), USE_DMRS (1), USE_CSI (0), CSI_SLOTS (2,10), CSI_REF (0), INJ, DIR"""
+usage: so_light.py <burst dir> <out.bin>   env MODE (notab | tab), RAW_DMRS (0; 1 = the DM-RS as measured, no TRS reference at all), SSB_EMU (0; 1 = TRS written on the SSB's PRBs only, SSB_PRB 20:40), PREC_IGNORE (0), ORACLE_OWN (0, sim: true precoder keys), ASSOC_EVAL (0, sim: association purity), FIG_DUMP (npz of antenna 0's H and HW), USE_DMRS (1), USE_CSI (0), CSI_SLOTS (2,10), CSI_REF (0), INJ, DIR"""
 import re, sys, os, struct, numpy as np, collections as C
 BD, OUTP = sys.argv[1].rstrip("/") + "/", sys.argv[2]; saved = list(sys.argv); os.environ["CH"] = "0,1,2,3"
 src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "gs_all.py")).read().split("Rz=C.defaultdict(list)")[0]
@@ -550,6 +550,14 @@ if os.environ.get("INJOUT"):   # diagnostic: a physical echo added to every OUTP
                 * np.exp(-2j * np.pi * (KK_D - 1638) * 30e3 * R_ / 3e8)[None, :] * np.exp(-2j * np.pi * R_ / (3e8 / 3.75e9))) * osc_model(t)
     snaps = [(t, a, l, pm, X + _echo(t), kind) for t, a, l, pm, X, kind in snaps]
     print("INJOUT: physical echo added to %d output snapshots" % len(snaps))
+# SSB_EMU=1: an SSB-like stream from the real TRS (no SSB records are kept): each TRS symbol written only on the SSB's PRBs
+# (SSB_PRB "20:40" = PRBs 20-39, the SSB at 3711.36 MHz on the 3750 MHz carrier), every 20 ms as the TRS. Reproduces the SSB's
+# band and period on the real channel; not its beam sweep nor its denser pilots. Calibration, drift and range zero still use the
+# full-band TRS above. Sense it with sensing min_band 0.02 (20 PRBs = 7 % of the carrier; the default 1/2 drops it), USE_DMRS=0.
+if os.environ.get("SSB_EMU", "0") == "1":
+    _p0, _p1 = (int(x) for x in os.environ.get("SSB_PRB", "20:40").split(":")); _ssb = np.zeros(NG, bool); _ssb[_p0 // 4:(_p1 + 3) // 4] = True
+    snaps = [(t, a, l, _ssb if kind == "trs" else pm, X, kind) for t, a, l, pm, X, kind in snaps]
+    print("SSB emulation: TRS written on PRBs %d-%d only (PRGs %d-%d)" % (_p0, _p1 - 1, _p0 // 4, (_p1 + 3) // 4 - 1))
 for t, a, l, pm, X, kind in snaps:
     if kind == "trs" and os.environ.get("NO_TRS_OUT", "0") == "1": continue   # DM-RS-only maps (diagnostic)
     if l in byslot[a]:   # the tablet's record and the blind record of the other UEs share the symbol: disjoint PRGs, merge
