@@ -11,7 +11,7 @@ record_estimates file for NR-Scope's sensing_offline.
   TRS-beam sample (CSI_DT 6 ms, kept when the fit residual < CSI_MAXRES 0.3); CSI_REF=1 also uses them as references
   for the DM-RS (nearest of TRS or CSI-RS-derived sample).
 - INJ='range,speed,dB,angle;...': targets injected into every raw signal first (truth to <out>.truth.csv).
-usage: so_light.py <burst dir> <out.bin>   env MODE (notab | tab), RAW_DMRS (0; 1 = the DM-RS as measured, no TRS reference at all), SSB_EMU (0; 1 = TRS written on the SSB's PRBs only, SSB_PRB 20:40), PREC_IGNORE (0), ORACLE_OWN (0, sim: true precoder keys), ASSOC_EVAL (0, sim: association purity), FIG_DUMP (npz of antenna 0's H and HW), USE_DMRS (1), USE_CSI (0), CSI_SLOTS (2,10), CSI_REF (0), INJ, DIR"""
+usage: so_light.py <burst dir> <out.bin>   env MODE (notab | tab), RAW_DMRS (0; 1 = the DM-RS as measured, no TRS reference at all), SSB_EMU (0; 1 = TRS written on the SSB's PRBs only, SSB_PRB 20:40), CSI_RAW (0; 1 = 8-port CSI-RS as one pilot, ports ignored), PREC_IGNORE (0), ORACLE_OWN (0, sim: true precoder keys), ASSOC_EVAL (0, sim: association purity), FIG_DUMP (npz of antenna 0's H and HW), USE_DMRS (1), USE_CSI (0), CSI_SLOTS (2,10), CSI_REF (0), INJ, DIR"""
 import re, sys, os, struct, numpy as np, collections as C
 BD, OUTP = sys.argv[1].rstrip("/") + "/", sys.argv[2]; saved = list(sys.argv); os.environ["CH"] = "0,1,2,3"
 src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "gs_all.py")).read().split("Rz=C.defaultdict(list)")[0]
@@ -91,7 +91,11 @@ SIDE = [(a, l, "trs", -1, full, "ok") for t, a, l, R in TRS]   # every candidate
 # CSI-RS as extra TRS-beam samples (env USE_CSI=1): per CSI-RS occasion (slots 2/10, symbol 13), the one set of 8 port
 # weights for the whole band that best reproduces the nearest TRS (<= CSI_DT), i.e. the TRS beam through that occasion's
 # ports; the CSI-RS times then carry TRS-like snapshots (more samples in time: less Doppler folding).
-if os.environ.get("USE_CSI", "0") == "1":
+# CSI_RAW=1 (Wypich-style baseline, no precoding handling): the 8-port CSI-RS taken as one known pilot, its ports and their beams
+# ignored: per PRB the mean of the 8 despread port values, with the receiver's own corrections (window moves, drift, range zero) as
+# the TRS, no port-weight fit and no TRS reference; written as "csi" symbols (full band) next to the other streams.
+CSI_RAW = os.environ.get("CSI_RAW", "0") == "1"
+if os.environ.get("USE_CSI", "0") == "1" or CSI_RAW:
     from gs_trs_lib import csi8_despread
     CSI_SLOTS = [int(x) for x in os.environ.get("CSI_SLOTS", "2,10").split(",")]   # slots (mod 20) carrying the 8-port CSI-RS: 18 Nov 2,10; 27 Nov 0,2,10
     G = [load_gsc(f) for f in files]; gk = sorted(set(G[0]).intersection(*[set(g) for g in G[1:]]))
@@ -99,12 +103,14 @@ if os.environ.get("USE_CSI", "0") == "1":
     for a, l in gk:
         if l != 13 or a % 20 not in CSI_SLOTS: continue
         t = a * 0.5e-3 + 13 / 28e3; j = int(np.argmin(np.abs(TT0 - t)))
-        if abs(TT0[j] - t) > float(os.environ.get("CSI_DT", "0.006")): SIDE.append((a, 13, "csi", -1, full, "far")); continue
+        if not CSI_RAW and abs(TT0[j] - t) > float(os.environ.get("CSI_DT", "0.006")): SIDE.append((a, 13, "csi", -1, full, "far")); continue
         Pm = np.array([csi8_despread(*G[c][(a, l)], a % 20)[:N] for c in range(4)])            # 4 x N x 8
         if TG: Pm = np.stack([inj(Pm[:, :, p_], t, a, 12 * np.arange(N) + 3.5) for p_ in range(8)], 2)
         sh = np.array(shifts(a), float); Pm = Pm * np.exp(-1j * PH * sh[:, None, None] * (qc - float(os.environ.get("WSH_Q0", "409.25")))[None, :, None])  # window moves, about the carrier as undo_wsh
         Pm = Pm * np.exp(-1j * np.array([np.polyval(drift[c], t) for c in range(4)])[:, None, None] * (qc - qd0)[None, :, None])
         Pm = Pm * np.exp(2j * np.pi * np.array(b0)[:, None, None] * (qc - qd0)[None, :, None] / NFq)
+        if CSI_RAW:   # one pilot per PRB, ports ignored (no fit, no TRS)
+            snaps.append((t, a, 13, full, np.repeat(Pm.mean(2), 3, 1), "csi")); nc += 1; SIDE.append((a, 13, "csi", -1, full, "ok")); continue
         Rt = TRS[j][3].reshape(4, N, 3).mean(2)                                                # TRS per PRB
         Am = Pm.reshape(-1, 8); v, *_ = np.linalg.lstsq(Am, Rt.reshape(-1), rcond=None)
         S = (Am @ v).reshape(4, N); rr = np.sum(np.abs(Rt - S) ** 2) / np.sum(np.abs(Rt) ** 2); resid.append(rr); CSD.append((t, a, TT0[j] - t, rr, v))
@@ -112,7 +118,8 @@ if os.environ.get("USE_CSI", "0") == "1":
         snaps.append((t, a, 13, full, np.repeat(S, 3, 1), "csi")); nc += 1; SIDE.append((a, 13, "csi", -1, full, "ok"))
     del G
     if os.environ.get("CSI_DUMP"): np.savez_compressed(os.environ["CSI_DUMP"], t=np.array([x[0] for x in CSD]), slot=np.array([x[1] for x in CSD]), dt_trs=np.array([x[2] for x in CSD]), resid=np.array([x[3] for x in CSD]), v=np.array([x[4] for x in CSD]))
-    print("CSI-RS as TRS-beam samples: %d of %d occasions kept, fit residual median %.3f" % (nc, len(resid), np.median(resid) if resid else np.nan))
+    print("CSI-RS raw (ports ignored): %d occasions written" % nc if CSI_RAW else
+          "CSI-RS as TRS-beam samples: %d of %d occasions kept, fit residual median %.3f" % (nc, len(resid), np.median(resid) if resid else np.nan))
 def track_keys(E, dt=float(os.environ.get("BT_DT", "0.02")), cmin=float(os.environ.get("BT_CMIN", "0.9")),
                nmin=int(os.environ.get("BT_NMIN", "4"))):   # env BT_DT / BT_CMIN / BT_NMIN
     """Per-PRG precoder-epoch keys for the blind record, which mixes several UEs per symbol: each contiguous run of
