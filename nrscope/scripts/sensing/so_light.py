@@ -562,19 +562,6 @@ if os.environ.get("PERBEAM", "0") == "1" and os.environ.get("PB_FILL", "1") == "
             t_ = a_ * 0.5e-3 + l_ / 28e3; r_ = TRph[int(np.argmin(np.abs(TRt - t_)))]
             X2 = Mtrs * r_; m12 = np.repeat(pm_, 12); X2[:, m12] = X_[:, m12]; byslot[a_][l_] = (np.ones(NG, bool), X2); nf_ += 1
     print("full-band completion: %d DM-RS symbols filled with the static channel" % nf_)
-# RAW_FILL=1 (no-anchoring path only): write each DM-RS symbol full band like the anchored output does: the PRGs not
-# measured take the nearest TRS reference channel (removed again by the static subtraction), so the narrow grants of
-# light traffic pass MINPRB and the half-carrier rule of the sensing the same way the anchored symbols do. Without it the
-# raw baseline loses every grant under half the carrier, which the anchored path never does (30 Nov).
-if os.environ.get("RAW_FILL", "0") == "1" and USE and USE_OLD:
-    nf_ = 0
-    for a_ in byslot:
-        for l_ in list(byslot[a_]):
-            pm_, X_ = byslot[a_][l_]
-            if pm_.all(): continue
-            t_ = a_ * 0.5e-3 + l_ / 28e3; X2 = REFS[int(np.argmin(np.abs(TT - t_)))][1].astype(X_.dtype).copy()
-            m12 = np.repeat(pm_, 12); X2[:, m12] = X_[:, m12]; byslot[a_][l_] = (np.ones(NG, bool), X2); nf_ += 1
-    print("raw full-band write: %d DM-RS symbols completed with the nearest TRS channel" % nf_)
 # MINPRB=<n> (or a list "0,24,48", one output <out>.m<n> each): leave out DM-RS symbols with fewer than n PRBs actually
 # measured (the symbol's union of grants; TRS and CSI-RS are full band and never affected)
 MINS = [int(x) for x in os.environ.get("MINPRB", "0").split(",")]
