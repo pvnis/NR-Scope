@@ -188,9 +188,9 @@
       "trs"
      ]
     },
-    "onestream": {
-     "T8": "/mnt/mydrive/field/real/lidar_2rx_walk3_car_tab_low/cap_lw_t1s_s8_trs",
-     "T9": "/mnt/mydrive/field/real/lidar_2rx_walk3_car_tab_low/rx2_sens9/cap_lw_t1s_s9_trs",
+    "onestream_anch": {
+     "T8": "/mnt/mydrive/field/real/lidar_2rx_walk3_car_tab_low/cap_lw_a1s_s8_trs",
+     "T9": "/mnt/mydrive/field/real/lidar_2rx_walk3_car_tab_low/rx2_sens9/cap_lw_a1s_s9_trs",
      "groups": [
       "trs"
      ]
