@@ -70,7 +70,7 @@ def main(spec, out, jobs):
             for a, b in zip(p3["cars"], p6["cars"]):
                 if not a["maps_in_view"]:
                     continue
-                tg.append(dict(target=a["car"], maps_in_view=a["maps_in_view"], track_cov_3m=a["fair_coverage"], track_cov_3m_strict=a["coverage"],
+                tg.append(dict(target=a["car"], maps_in_view=a["maps_in_view"], track_maps=a.get("track_maps"), track_cov_3m=a["fair_coverage"], track_cov_3m_strict=a["coverage"],
                                track_cov_6m=b["fair_coverage"], track_cov_6m_strict=b["coverage"], det_cov_3m=a.get("det_coverage"), det_cov_6m=b.get("det_coverage"),
                                trk_err_med_3m=a.get("track_median_m"), trk_err_p90_3m=a.get("track_p90_m"),
                                trk_err_med_6m=b.get("track_median_m"), trk_err_p90_6m=b.get("track_p90_m"),

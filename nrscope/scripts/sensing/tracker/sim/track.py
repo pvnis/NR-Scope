@@ -966,7 +966,8 @@ def localize_and_score(rows, geo, object_m=OBJECT_M, tracker="ekf", cfg=None, ha
                              track_rmse_m=rms(trk_err.get(k, [])), track_median_m=med(trk_err.get(k, [])),
                              track_p90_m=p90(trk_err.get(k, [])), track_errs_m=[round(float(e), 2) for e in trk_err.get(k, [])],
                              nearest_track_median_m=med(trk_near.get(k, [])), nearest_track_p90_m=p90(trk_near.get(k, [])),
-                             nearest_track_errs_m=[round(e, 2) for e in trk_near.get(k, [])]))
+                             nearest_track_errs_m=[round(e, 2) for e in trk_near.get(k, [])],
+                             track_maps=pc["maps"]))   # denominator of the track coverage (fused: in view of any receiver)
     g = np.array(g_all) if g_all else np.zeros((0, 4))
     off = [i for i, n in life.items() if on_car.get(i, 0) < n / 2]
     dup = [i for i in off if near.get(i, 0) >= life[i] / 2]
