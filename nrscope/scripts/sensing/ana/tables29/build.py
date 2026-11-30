@@ -66,6 +66,8 @@ def main(spec, out, jobs):
             p3, p6 = score(c, d, P, n, 3.0), score(c, d, P, n, 6.0)
             if "error" in p3 or "error" in p6:
                 return dict(meta, error=p3.get("error") or p6.get("error"))
+            if "cars" not in p3 or "cars" not in p6:   # the scorer had no localized detection (no angle) at all: nothing to track
+                return dict(meta, logdir=d, params=P, targets=[], no_localized_detections=True, false_per_map=0.0, n_tracks=0, false_tracks=0)
             tg = []
             for a, b in zip(p3["cars"], p6["cars"]):
                 if not a["maps_in_view"]:
