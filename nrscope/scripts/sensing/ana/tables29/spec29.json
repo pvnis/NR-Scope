@@ -147,20 +147,14 @@
     "v40": {
      "T8": "/mnt/mydrive/field/real/lidar_2rx_walk3_car_tab_low/cap_val_lw_e2_s8_trs",
      "T9": "/mnt/mydrive/field/real/lidar_2rx_walk3_car_tab_low/rx2_sens9/cap_val_lw_e2_s9_trs",
-     "D8": "/mnt/mydrive/field/real/lidar_2rx_walk3_car_tab_low/cap_val_lw_e2_s8_dmrs",
-     "D9": "/mnt/mydrive/field/real/lidar_2rx_walk3_car_tab_low/rx2_sens9/cap_val_lw_e2_s9_dmrs",
-     "groups": [
-      "trs"
-     ]
+     "D8": "/mnt/mydrive/field/real/lidar_2rx_walk3_car_tab_low/cap_lw_e2_ba_s8_dmrs",
+     "D9": "/mnt/mydrive/field/real/lidar_2rx_walk3_car_tab_low/rx2_sens9/cap_lw_e2_ba_s9_dmrs"
     },
     "v80": {
      "T8": "/mnt/mydrive/field/real/lidar_2rx_walk3_car_tab_low/cap_val_lw_e4_s8_trs",
      "T9": "/mnt/mydrive/field/real/lidar_2rx_walk3_car_tab_low/rx2_sens9/cap_val_lw_e4_s9_trs",
-     "D8": "/mnt/mydrive/field/real/lidar_2rx_walk3_car_tab_low/cap_val_lw_e4_s8_dmrs",
-     "D9": "/mnt/mydrive/field/real/lidar_2rx_walk3_car_tab_low/rx2_sens9/cap_val_lw_e4_s9_dmrs",
-     "groups": [
-      "trs"
-     ]
+     "D8": "/mnt/mydrive/field/real/lidar_2rx_walk3_car_tab_low/cap_lw_e4_ba_s8_dmrs",
+     "D9": "/mnt/mydrive/field/real/lidar_2rx_walk3_car_tab_low/rx2_sens9/cap_lw_e4_ba_s9_dmrs"
     }
    }
   },
@@ -184,20 +178,14 @@
     "v40": {
      "T8": "/mnt/mydrive/field/real/lidar_2rx_walk4_2_people_tab/cap_val_p2_e2_s8_trs",
      "T9": "/mnt/mydrive/field/real/lidar_2rx_walk4_2_people_tab/rx2_sens9/cap_val_p2_e2_s9_trs",
-     "D8": "/mnt/mydrive/field/real/lidar_2rx_walk4_2_people_tab/cap_val_p2_e2_s8_dmrs",
-     "D9": "/mnt/mydrive/field/real/lidar_2rx_walk4_2_people_tab/rx2_sens9/cap_val_p2_e2_s9_dmrs",
-     "groups": [
-      "trs"
-     ]
+     "D8": "/mnt/mydrive/field/real/lidar_2rx_walk4_2_people_tab/cap_p2_e2_ba_s8_dmrs",
+     "D9": "/mnt/mydrive/field/real/lidar_2rx_walk4_2_people_tab/rx2_sens9/cap_p2_e2_ba_s9_dmrs"
     },
     "v80": {
      "T8": "/mnt/mydrive/field/real/lidar_2rx_walk4_2_people_tab/cap_val_p2_e4_s8_trs",
      "T9": "/mnt/mydrive/field/real/lidar_2rx_walk4_2_people_tab/rx2_sens9/cap_val_p2_e4_s9_trs",
-     "D8": "/mnt/mydrive/field/real/lidar_2rx_walk4_2_people_tab/cap_val_p2_e4_s8_dmrs",
-     "D9": "/mnt/mydrive/field/real/lidar_2rx_walk4_2_people_tab/rx2_sens9/cap_val_p2_e4_s9_dmrs",
-     "groups": [
-      "trs"
-     ]
+     "D8": "/mnt/mydrive/field/real/lidar_2rx_walk4_2_people_tab/cap_p2_e4_ba_s8_dmrs",
+     "D9": "/mnt/mydrive/field/real/lidar_2rx_walk4_2_people_tab/rx2_sens9/cap_p2_e4_ba_s9_dmrs"
     }
    }
   }
