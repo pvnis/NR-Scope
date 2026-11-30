@@ -880,7 +880,7 @@ def localize_and_score(rows, geo, object_m=OBJECT_M, tracker="ekf", cfg=None, ha
                     # the other receiver's own entry for a target this one does not list (its range
                     # and speed in that receiver's map, for the resolution groups below)
                     r["targets_any"] = {**{g["car"]: g for g in rs2[j]["targets"] if g["in_view"]}, **r.get("targets_any", {})}
-    per_car, life, near, on_car, g_all, trk_err = {}, {}, {}, {}, [], {}
+    per_car, life, near, on_car, g_all, trk_err, trk_near = {}, {}, {}, {}, [], {}, {}
     for (_, _, r), tr in zip(order, confirmed):
         r["xy_tracks"] = [list(q) for q in tr]   # id, x, y, vx, vy[, extent semi-axes a, b (m), angle]
         r["xy_track_car"] = {}
@@ -898,6 +898,8 @@ def localize_and_score(rows, geo, object_m=OBJECT_M, tracker="ekf", cfg=None, ha
             # gated assignment: pairs beyond the hit radius cannot be matched, so the assignment maximises the
             # matches within it (an ungated one can pair the track on a target with a far target to lower the total)
             hit = d <= XY_HIT_M + np.array([half_len.get(k, 0.0) for k in view])[None, :]
+            for j, k in enumerate(view):   # nearest confirmed track to each target in view, any distance
+                trk_near.setdefault(k, []).append(float(d[:, j].min()))
             rr, cc = linear_sum_assignment(np.where(hit, d, 1e6))
             for i, j in zip(rr, cc):
                 if d[i, j] <= XY_HIT_M + half_len.get(view[j], 0.0):
@@ -946,6 +948,7 @@ def localize_and_score(rows, geo, object_m=OBJECT_M, tracker="ekf", cfg=None, ha
         g_all.append(xy_gospa([(x, y) for _, x, y, *_ in tr], [cars[k - 1] for k in view]))
     rms = lambda e: float(np.sqrt(np.mean(np.square(e)))) if len(e) else None
     med = lambda e: float(np.median(e)) if len(e) else None
+    p90 = lambda e: float(np.percentile(e, 90)) if len(e) else None
     cars_out = []
     for k in sorted(set(est_err) | set(per_car)):
         ee, pc = est_err.get(k, dict(maps=0, errs=[])), per_car.get(k, dict(maps=0, covered=0, ids=[], grouped=0, alone=0, fair=0, fair_ids=[]))
@@ -960,7 +963,10 @@ def localize_and_score(rows, geo, object_m=OBJECT_M, tracker="ekf", cfg=None, ha
                              alone_share=pc["alone"] / pc["maps"] if pc["maps"] else None,
                              fair_coverage=pc["fair"] / pc["maps"] if pc["maps"] else None,
                              fair_switches=sum(1 for a, b in zip(fi, fi[1:]) if a is not None and b is not None and a != b),
-                             track_rmse_m=rms(trk_err.get(k, [])), track_median_m=med(trk_err.get(k, []))))
+                             track_rmse_m=rms(trk_err.get(k, [])), track_median_m=med(trk_err.get(k, [])),
+                             track_p90_m=p90(trk_err.get(k, [])), track_errs_m=[round(float(e), 2) for e in trk_err.get(k, [])],
+                             nearest_track_median_m=med(trk_near.get(k, [])), nearest_track_p90_m=p90(trk_near.get(k, [])),
+                             nearest_track_errs_m=[round(e, 2) for e in trk_near.get(k, [])]))
     g = np.array(g_all) if g_all else np.zeros((0, 4))
     off = [i for i, n in life.items() if on_car.get(i, 0) < n / 2]
     dup = [i for i in off if near.get(i, 0) >= life[i] / 2]

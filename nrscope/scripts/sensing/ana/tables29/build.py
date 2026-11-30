@@ -9,7 +9,8 @@ with cap paths (a missing key: that stream does not exist; "groups": only those 
   trs  (T),  dmrs (D),  both (T + D)
 Scores per target: track coverage within 3 m and 6 m (fair and strict), detection coverage within 3 m and 6 m (share of
 the maps in view whose nearest located detection lies within the radius), false tracks per map (GOSPA false count, 3 m run),
-track counts; fused groups also the chance level (truth shifted 12 / 23 / 35 s, 3 m).
+track counts, track position error (matched tracks: median / 90th percentile within the hit radius, and the nearest
+confirmed track to the target at any distance, per map; the per-map errors are kept for CDF plots).
 Tracker settings per stream type: angle accuracy TRS 6 deg, DM-RS 15 deg; p_d learned online for every stream but the first."""
 import concurrent.futures as CF, json, os, subprocess, sys, time
 REAL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "real"); sys.path.insert(0, os.path.abspath(REAL))
@@ -48,8 +49,8 @@ def main(spec, out, jobs):
         except Exception as e:
             return j, None, str(e)[-400:]
 
-    def score(c, d, P, n, hit, sh=0):
-        A = dict(c["tracker"], replay_setup="none", hit_m=hit, truth_shift_s=sh); A["params"] = dict(A["params"], **P)
+    def score(c, d, P, n, hit):
+        A = dict(c["tracker"], replay_setup="none", hit_m=hit); A["params"] = dict(A["params"], **P)
         A["setups"] = ["fused" if n > 1 else "1"]
         r = subprocess.run([c["paths"]["python"], os.path.join(REAL, "score.py"), d, json.dumps(A)], capture_output=True, text=True)
         if r.returncode != 0:
@@ -70,16 +71,12 @@ def main(spec, out, jobs):
                 if not a["maps_in_view"]:
                     continue
                 tg.append(dict(target=a["car"], maps_in_view=a["maps_in_view"], track_cov_3m=a["fair_coverage"], track_cov_3m_strict=a["coverage"],
-                               track_cov_6m=b["fair_coverage"], track_cov_6m_strict=b["coverage"], det_cov_3m=a.get("det_coverage"), det_cov_6m=b.get("det_coverage")))
+                               track_cov_6m=b["fair_coverage"], track_cov_6m_strict=b["coverage"], det_cov_3m=a.get("det_coverage"), det_cov_6m=b.get("det_coverage"),
+                               trk_err_med_3m=a.get("track_median_m"), trk_err_p90_3m=a.get("track_p90_m"),
+                               trk_err_med_6m=b.get("track_median_m"), trk_err_p90_6m=b.get("track_p90_m"),
+                               near_err_med=a.get("nearest_track_median_m"), near_err_p90=a.get("nearest_track_p90_m"),
+                               trk_errs_3m=a.get("track_errs_m"), trk_errs_6m=b.get("track_errs_m"), near_errs=a.get("nearest_track_errs_m")))
             res = dict(meta, logdir=d, params=P, targets=tg, false_per_map=p3["false_per_map"], n_tracks=p3["n_tracks"], false_tracks=p3["false_tracks"])
-            if meta["rx"] == "fused":
-                ch = {}
-                for sh in (12, 23, 35):
-                    q = score(c, d, P, n, 3.0, sh)
-                    for cr in q.get("cars", []):
-                        if cr["maps_in_view"]:
-                            ch.setdefault(cr["car"], []).append(cr["fair_coverage"])
-                res["chance_3m"] = {str(k): v for k, v in ch.items()}
             return res
         for r in ex.map(one, imported):
             f.write(json.dumps(r) + "\n"); f.flush()

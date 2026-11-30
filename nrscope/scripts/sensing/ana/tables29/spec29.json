@@ -110,6 +110,16 @@
      "groups": [
       "trs"
      ]
+    },
+    "r20chain": {
+     "T8": "/mnt/mydrive/field/real/lidar_2rx_walk2_car_tab/cap_ct_s8_trs",
+     "T9": "/mnt/mydrive/field/real/lidar_2rx_walk2_car_tab/rx2_sens9/cap_ct_s9_trs",
+     "D8": "/mnt/mydrive/field/real/lidar_2rx_walk2_car_tab/cap_ct_e1_ba_s8_dmrs",
+     "D9": "/mnt/mydrive/field/real/lidar_2rx_walk2_car_tab/rx2_sens9/cap_ct_e1_ba_s9_dmrs",
+     "groups": [
+      "dmrs",
+      "both"
+     ]
     }
    }
   },
