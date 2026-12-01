@@ -145,6 +145,24 @@
       "trs"
      ],
      "T8": "/mnt/mydrive/field/real/lidar_2rx_walk2_car_tab/cap_ct_csi_s8_trs"
+    },
+    "r40raw": {
+     "T8": "/mnt/mydrive/field/real/lidar_2rx_walk2_car_tab/cap_tg_e2_dv02_t12_s8_trs",
+     "T9": "/mnt/mydrive/field/real/lidar_2rx_walk2_car_tab/rx2_sens9/cap_tg_e2_dv02_t12_s9_trs",
+     "D8": "/mnt/mydrive/field/real/lidar_2rx_walk2_car_tab/cap_ct_raw_s8_dmrs",
+     "D9": "/mnt/mydrive/field/real/lidar_2rx_walk2_car_tab/rx2_sens9/cap_ct_raw_s9_dmrs",
+     "groups": [
+      "both"
+     ]
+    },
+    "r80raw": {
+     "T8": "/mnt/mydrive/field/real/lidar_2rx_walk2_car_tab/cap_tg_e4_dv01_t10_s8_trs",
+     "T9": "/mnt/mydrive/field/real/lidar_2rx_walk2_car_tab/rx2_sens9/cap_tg_e4_dv01_t10_s9_trs",
+     "D8": "/mnt/mydrive/field/real/lidar_2rx_walk2_car_tab/cap_ct_raw_s8_dmrs",
+     "D9": "/mnt/mydrive/field/real/lidar_2rx_walk2_car_tab/rx2_sens9/cap_ct_raw_s9_dmrs",
+     "groups": [
+      "both"
+     ]
     }
    }
   },
