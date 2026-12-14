@@ -1,0 +1,52 @@
+{
+ "name": "cerisaie_station",
+ "lat": 46.527797,
+ "lon": 6.567389,
+ "radius": 200.0,
+ "level_m": 3.5,
+ "heights": {},
+ "materials": {},
+ "facades": {},
+ "defaults": {
+  "tree_height_m": 8.0,
+  "tree_crown_m": 5.0,
+  "tree_row_spacing_m": 8.0,
+  "artwork_height_m": 3.0,
+  "artwork_width_m": 1.5,
+  "wall_height_m": 1.5,
+  "lamp_height_m": 5.0
+ },
+ "foliage": {
+  "relative_permittivity": 2.0,
+  "conductivity": 0.001,
+  "thickness": 2.0,
+  "scattering_coefficient": 0.4
+ },
+ "features": [
+  {
+   "tags": {
+    "man_made": "planter"
+   },
+   "height": 0.8,
+   "width": 1.5,
+   "material": "concrete"
+  },
+  {
+   "tags": {
+    "amenity": "bench"
+   },
+   "height": 0.5,
+   "width": 0.6,
+   "material": "wood"
+  }
+ ],
+ "custom": [],
+ "remove": [],
+ "ground_altitude_m": 397.8,
+ "aerial_bounds": [
+  -234.20221179091925,
+  -274.87582592408296,
+  239.09764216574138,
+  251.0139378524954
+ ]
+}
