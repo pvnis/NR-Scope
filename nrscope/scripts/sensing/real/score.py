@@ -14,6 +14,8 @@ def main(run_dir, A):
     import analyze, pd_map, track as TK
     if A.get("hit_m"):   # diagnostic only: the radius within which a track counts as on the target (paper: 3 m)
         TK.XY_HIT_M = float(A["hit_m"])
+    if A.get("max_range_m"):   # scoring region: only tracks and targets within this distance of the first receiver (the lidar truth area)
+        TK.SCORE_MAX_RANGE_M = float(A["max_range_m"])
     analyze.MICRO_DOPPLER_MS = A["micro_doppler_ms"]
     _load = analyze.load
     def load(logdir, suffix=""):
@@ -69,7 +71,7 @@ def main(run_dir, A):
     import harness
     name = os.path.basename(run_dir.rstrip("/")); res = {}
     def score(setup, params):
-        r = harness.score(name, "OURS_full", setup if setup == "fused" else int(setup), params)
+        r = harness.score(name, A.get("tracker_name", "OURS_full"), setup if setup == "fused" else int(setup), params)   # tracker_name: a baseline of tracking_baselines (opt-in)
         return dict(position={k: v for k, v in r["position"].items() if k != "ekf"}, per_class=r.get("per_class"))
     params = dict(A["params"])
     for s in A["setups"]:

@@ -172,6 +172,8 @@ RES_SPEED_CELLS = 2.0
 XY_R_M = 1.5         # position measurement noise (m)
 XY_Q = 4.0           # acceleration noise, (m/s^2)^2 per second
 XY_GOSPA_C = 5.0     # GOSPA cutoff, metres
+SCORE_MAX_RANGE_M = None   # opt-in (score.py max_range_m): score only the tracks and targets within this distance of the first receiver
+                           # (where the lidar of the ground truth stands); None: everywhere (default, unchanged)
 
 
 class XYTrack:
@@ -263,6 +265,9 @@ EKF_DEFAULTS = dict(
     stream_p_d=None,               # e.g. [0.4, 0.2, 0.4, 0.2]: P_D of each stream where it sees
     stream_clutter=None,           # false detections per map of each stream
     stream_sigma_theta_deg=None,   # angle sigma of each stream (deg)
+    stream_r_speed_cells=None,     # 2 Dec: per-stream speed noise (speed cells), central fusion; None / 0 = r_speed_cells
+    pd_learn_bp=0,                 # 3 Dec, opt-in: also learn the streams' P_D with the soft association (assoc "bp"); before, the
+                                   # pd_learn update ran in the hard-association branch only, so it never ran with the bp default (0 = unchanged)
     pd_learn_streams=None,         # streams whose P_D is learned online (pd_learn); None = [2] (the two-stream default)
     view_gate="soft",      # several receivers, a track out of a receiver's view: off; "hard": none of its detections
                            # update it; "soft": only one with a position within view_gate_m of it
@@ -273,6 +278,11 @@ EKF_DEFAULTS = dict(
     r_confirm=0.95,        # shown from this existence on
     birth_rx=0,            # real data, 27 Nov: only this receiver (1, 2, ...) starts tracks, the others only update them (0 = all)
     confirm_s=0.0,         # and only once the track is this old (s): a slower start hides short-lived false tracks (0 = off)
+    confirm_rx=0,          # opt-in (1 Dec, side quest): two-receiver confirmation. A track is reported only once detections of two receivers
+                           # (grouped by position: a receiver's streams are one) have updated it; 1 = strict; 2 = view-aware: also reported if every
+                           # other receiver has had it in view in fewer than confirm_rx_view maps (a target only one receiver can see). 0 = off
+    confirm_rx_view=3,     # view-aware mode: maps in another receiver's view without its support after which that receiver must confirm
+    confirm_rx_hits=1,     # detections each of the two receivers must have contributed (1 = any one)
     dup_birth_m=4.0,       # no new track on a detection within this distance (m) of a confirmed track: a second track on the
                            # same object (another receiver's offset view, a limb, a split peak) is not started (0 = off;
                            # 4 m chosen on BC seed 1, Type I: false tracks -30 %, coverage -2..-4 points, PAPER_STATE 7.21)
@@ -291,7 +301,7 @@ EKF_DEFAULTS = dict(
     replica_ms=0.0,        # Doppler replicas: the DM-RS sample slow time on the TDD pattern, so every peak repeats every
                            # 1/period in Doppler (5 ms: 200 Hz = 8 m/s at 3.75 GHz). A detection at the same range as a stronger
                            # one, k = 1..3 replica spacings away in speed, is dropped (0 = off)
-    assoc="gnn",           # association: "gnn" one best pairing per map (Hungarian); "bp" soft, by belief propagation
+    assoc="bp",            # association: "bp" soft, by belief propagation (default since 1 Dec: +5..+16 pts coverage, sim and real, FT equal or lower); "gnn" one best pairing per map (Hungarian, the earlier default)
                            # (Williams & Lau 2014, Meyer et al. 2018): each track updates with all its gated detections,
                            # weighted by their association probabilities, and a detection starts a track as far as it is nobody's
 )
@@ -321,7 +331,7 @@ def sqrtm2(A):
 def ekf_cfg(cfg=None):
     c = dict(EKF_DEFAULTS)
     c.update({k: v for k, v in (cfg or {}).items() if k in c and v not in (None, "")})
-    LISTS = ("stream_p_d", "stream_clutter", "stream_sigma_theta_deg", "pd_learn_streams")   # central fusion: per-stream lists (or None)
+    LISTS = ("stream_p_d", "stream_clutter", "stream_sigma_theta_deg", "stream_r_speed_cells", "pd_learn_streams")   # central fusion: per-stream lists (or None)
     for k in c:
         if k in LISTS:
             c[k] = None if c[k] is None else [float(x) for x in (json.loads(c[k]) if isinstance(c[k], str) else c[k])]
@@ -330,6 +340,7 @@ def ekf_cfg(cfg=None):
     if c["pd_learn_streams"] is not None:
         c["pd_learn_streams"] = [int(x) for x in c["pd_learn_streams"]]
     c["eot"] = int(c["eot"])
+    c["confirm_rx"] = int(c["confirm_rx"])
     c["ghost_map"] = int(c["ghost_map"])
     c["ghost_weaker"] = int(c["ghost_weaker"])
     c["model"] = "ct" if str(c["model"]).lower() == "ct" else "cv"
@@ -431,6 +442,7 @@ class EKFTrack(XYTrack):
         self.r = cfg["r_birth"]   # existence probability
         self.t_birth = t
         self.X, self.alpha = np.eye(2) * EOT_X0_M ** 2, EOT_ALPHA0   # GGIW extent (see extended())
+        self.seen_rx, self.inview_rx = {}, {}   # confirm_rx: detections of each receiver that updated it; maps in each receiver's view
         if cfg["model"] == "ct":   # turn rate unknown at birth, a few degrees per second
             self.x = np.r_[self.x, 0.0]
             self.P = np.pad(self.P, ((0, 1), (0, 1)))
@@ -588,6 +600,13 @@ def run_ekf_tracker(frames, geo, cfg=None, walls=None, pd=None, buildings=()):
         kappa = {k: cl_s / np.prod(CLUTTER_VOL[:k]) for k in (2, 3)} if cl_s else (kappa2 if rxn == 2 else kappa1)
         learn = cfg["pd_learn"] > 0 and rxn in (cfg.get("pd_learn_streams") or [2]); PDLs = PDL.setdefault(rxn, {})
 
+        rk = tuple(np.round(np.asarray(R, float)[:2], 1))   # confirm_rx: this frame's receiver (its position; its streams share it)
+        def in_view(x):
+            if grid is not None:
+                return seen_at(grid, x[0], x[1])
+            a = np.arctan2(x[1] - R[1], x[0] - R[0]) - bore
+            return abs((a + np.pi) % (2 * np.pi) - np.pi) <= np.deg2rad(FOV_DEG)
+
         def p_d(x):
             if grid is not None:
                 seen = seen_at(grid, x[0], x[1])
@@ -608,7 +627,7 @@ def run_ekf_tracker(frames, geo, cfg=None, walls=None, pd=None, buildings=()):
                 return pd_s
             f = np.exp(-(t - c[2]) / cfg["pd_learn_tau"])
             return float(np.clip((c[0] * f + w * pd_s) / (c[1] * f + w), 0.02, 0.95))
-        Rz = np.diag([(cfg["r_range_bins"] * rb) ** 2, (cfg["r_speed_cells"] * sc) ** 2,
+        Rz = np.diag([(cfg["r_range_bins"] * rb) ** 2, ((stream_val("stream_r_speed_cells", rxn) or cfg["r_speed_cells"]) * sc) ** 2,
                       np.deg2rad(stream_val("stream_sigma_theta_deg", rxn) or cfg["sigma_theta_deg"]) ** 2])
         for tr in tracks:
             tr.r *= cfg["p_s"] ** (t - tr.t)
@@ -668,6 +687,7 @@ def run_ekf_tracker(frames, geo, cfg=None, walls=None, pd=None, buildings=()):
                         tr.x[2:4] = v0
                     jb = max(js, key=lambda j: pij[i, j])
                     if pij[i, jb] >= 0.5:
+                        tr.seen_rx[rk] = tr.seen_rx.get(rk, 0) + 1
                         if meas[jb]["p_db"] is not None:
                             tr.p_db = meas[jb]["p_db"]
                         if tr.extended() and meas[jb]["pts"]:
@@ -676,6 +696,13 @@ def run_ekf_tracker(frames, geo, cfg=None, walls=None, pd=None, buildings=()):
                 if js or id(tr) not in crossing:   # existence: detected with probability 1 - p0, else missed
                     tr.r = float(pij[i].sum() + p0[i] * miss)
                     tr.confirmed |= tr.r >= cfg["r_confirm"]
+            if learn and cfg.get("pd_learn_bp"):   # pd_learn with bp: each confirmed track in view credited with its detection probability 1 - p0
+                for i, tr in enumerate(tracks):
+                    a = np.arctan2(tr.x[1] - R[1], tr.x[0] - R[0]) - bore
+                    if not tr.confirmed or abs((a + np.pi) % (2 * np.pi) - np.pi) > np.deg2rad(FOV_DEG):
+                        continue
+                    c = PDLs.setdefault(pdl_cell(tr.x), [0.0, 0.0, t]); f = np.exp(-(t - c[2]) / cfg["pd_learn_tau"])
+                    c[0], c[1], c[2] = c[0] * f + float(1.0 - p0[i]), c[1] * f + 1.0, t
             used = {j for j in range(len(meas)) if q0[j] < 0.5}
         else:
             used = {j for _, j in pairs}
@@ -703,6 +730,7 @@ def run_ekf_tracker(frames, geo, cfg=None, walls=None, pd=None, buildings=()):
                     _, H4, Rh = bistatic_h(tr.x[:4], T, R, L, bore)
                     tr.extent_update(pts, tr.rxy(H4, Rz, Rh))
             for i, j in pairs:
+                tracks[i].seen_rx[rk] = tracks[i].seen_rx.get(rk, 0) + 1
                 if meas[j]["p_db"] is not None:
                     tracks[i].p_db = meas[j]["p_db"]   # its echo's strength, for the ghost test
                 v0 = tracks[i].x[2:4].copy()
@@ -764,10 +792,22 @@ def run_ekf_tracker(frames, geo, cfg=None, walls=None, pd=None, buildings=()):
                 vel = -2 * m["v"] * s / max(s @ s, 1e-6)
                 tracks.append(EKFTrack(next_id, m["xy"], vel, t, cfg))
                 tracks[-1].p_db = m["p_db"]
+                tracks[-1].seen_rx[rk] = 1
                 tracks[-1].r *= p_d(m["xy"]) / pd_s * q0[j]   # births where this receiver sees directly: a ghost lands behind walls
                 next_id += 1
+        if cfg["confirm_rx"]:   # count, per track, the maps it spends in this receiver's view
+            for tr in tracks:
+                if in_view(tr.x):
+                    tr.inview_rx[rk] = tr.inview_rx.get(rk, 0) + 1
+        def rx_ok(tr):   # two-receiver confirmation (opt-in)
+            ok = {k for k, n in tr.seen_rx.items() if n >= cfg["confirm_rx_hits"]}   # receivers with enough detections on it
+            if not cfg["confirm_rx"] or len(ok) >= 2:
+                return True
+            if cfg["confirm_rx"] == 2:   # view-aware: no other receiver had it in view long enough to be expected to confirm it
+                return all(n < cfg["confirm_rx_view"] for k, n in tr.inview_rx.items() if k not in ok)
+            return False
         out.append([(tr.id, *map(float, tr.x[:4]), *(tr.axes() if tr.extended() else (0.0, 0.0, 0.0)))
-                    for tr in tracks if tr.confirmed and t - tr.t_birth >= cfg.get("confirm_s", 0.0)])
+                    for tr in tracks if tr.confirmed and t - tr.t_birth >= cfg.get("confirm_s", 0.0) and rx_ok(tr)])
     return out
 
 
@@ -881,7 +921,11 @@ def localize_and_score(rows, geo, object_m=OBJECT_M, tracker="ekf", cfg=None, ha
                     # and speed in that receiver's map, for the resolution groups below)
                     r["targets_any"] = {**{g["car"]: g for g in rs2[j]["targets"] if g["in_view"]}, **r.get("targets_any", {})}
     per_car, life, near, on_car, g_all, trk_err, trk_near = {}, {}, {}, {}, [], {}, {}
+    trk_vel, car_traj = {}, {}   # 2 Dec (output only): matched track state per target (t, x, y, vx, vy), and each target's truth trajectory
+    rx0 = np.asarray(geo[1][:2], float)   # the first receiver (where the lidar stands), for SCORE_MAX_RANGE_M
     for (_, _, r), tr in zip(order, confirmed):
+        if SCORE_MAX_RANGE_M:   # scoring region: tracks and targets beyond the range from the first receiver are not scored
+            tr = [q for q in tr if np.hypot(q[1] - rx0[0], q[2] - rx0[1]) <= SCORE_MAX_RANGE_M]
         r["xy_tracks"] = [list(q) for q in tr]   # id, x, y, vx, vy[, extent semi-axes a, b (m), angle]
         r["xy_track_car"] = {}
         cars = r.get("cars") or [r["car"]]
@@ -889,6 +933,10 @@ def localize_and_score(rows, geo, object_m=OBJECT_M, tracker="ekf", cfg=None, ha
         # this receiver's list of targets, so the other receiver's list (view_any) adds it
         view = sorted(({g["car"] for g in r["targets"] if g["in_view"]} | set(r.get("view_any", ())))
                       & {k for k in range(1, len(cars) + 1) if np.isfinite(cars[k - 1][0])})
+        if SCORE_MAX_RANGE_M:
+            view = [k for k in view if np.hypot(cars[k - 1][0] - rx0[0], cars[k - 1][1] - rx0[1]) <= SCORE_MAX_RANGE_M]
+        for k in range(1, len(cars) + 1):
+            if np.isfinite(cars[k - 1][0]): car_traj.setdefault(k, []).append((r["t"], float(cars[k - 1][0]), float(cars[k - 1][1])))
         for i, x, y, *_ in tr:
             life[i] = life.get(i, 0) + 1
             if any(np.hypot(x - c[0], y - c[1]) <= XY_DUP_M for c in cars):
@@ -906,6 +954,7 @@ def localize_and_score(rows, geo, object_m=OBJECT_M, tracker="ekf", cfg=None, ha
                     r["xy_track_car"][view[j]] = tr[i][0]
                     on_car[tr[i][0]] = on_car.get(tr[i][0], 0) + 1
                     trk_err.setdefault(view[j], []).append(d[i, j])
+                    if len(tr[i]) >= 5: trk_vel.setdefault(view[j], []).append((r["t"], float(tr[i][1]), float(tr[i][2]), float(tr[i][3]), float(tr[i][4])))
         # resolution groups: the targets in view that fall in one peak of the map, chained
         rb, sc = r.get("res", (2.44, 0.3))
         tg = {**r.get("targets_any", {}), **{g["car"]: g for g in r["targets"]}}
@@ -949,6 +998,23 @@ def localize_and_score(rows, geo, object_m=OBJECT_M, tracker="ekf", cfg=None, ha
     rms = lambda e: float(np.sqrt(np.mean(np.square(e)))) if len(e) else None
     med = lambda e: float(np.median(e)) if len(e) else None
     p90 = lambda e: float(np.percentile(e, 90)) if len(e) else None
+    HZ = (0.5, 1.0, 2.0, 3.0)   # prediction horizons (s)
+    def state_errs(k):   # (velocity error m/s, prediction errors m per horizon HZ) of the matched track; truth velocity by finite differences
+        tj = sorted(set(car_traj.get(k, []))); ve, pe = [], {h: [] for h in HZ}
+        if len(tj) < 3: return ve, pe
+        T_, X_, Y_ = (np.array(v) for v in zip(*tj))
+        for t, x, y, vx, vy in trk_vel.get(k, []):
+            j = int(np.clip(np.searchsorted(T_, t), 1, len(T_) - 1)); a, b = j - 1, j
+            if 0 < T_[b] - T_[a] <= 1.0:
+                ve.append(float(np.hypot(vx - (X_[b] - X_[a]) / (T_[b] - T_[a]), vy - (Y_[b] - Y_[a]) / (T_[b] - T_[a]))))
+            for tau, out in ((h, pe[h]) for h in HZ):
+                tt = t + tau
+                if T_[0] <= tt <= T_[-1]:
+                    q = int(np.clip(np.searchsorted(T_, tt), 1, len(T_) - 1))
+                    if T_[q] - T_[q - 1] <= 1.0:
+                        w = (tt - T_[q - 1]) / max(T_[q] - T_[q - 1], 1e-9)
+                        out.append(float(np.hypot(x + vx * tau - (X_[q - 1] + w * (X_[q] - X_[q - 1])), y + vy * tau - (Y_[q - 1] + w * (Y_[q] - Y_[q - 1])))))
+        return ve, pe
     cars_out = []
     for k in sorted(set(est_err) | set(per_car)):
         ee, pc = est_err.get(k, dict(maps=0, errs=[])), per_car.get(k, dict(maps=0, covered=0, ids=[], grouped=0, alone=0, fair=0, fair_ids=[]))
@@ -967,6 +1033,7 @@ def localize_and_score(rows, geo, object_m=OBJECT_M, tracker="ekf", cfg=None, ha
                              track_p90_m=p90(trk_err.get(k, [])), track_errs_m=[round(float(e), 2) for e in trk_err.get(k, [])],
                              nearest_track_median_m=med(trk_near.get(k, [])), nearest_track_p90_m=p90(trk_near.get(k, [])),
                              nearest_track_errs_m=[round(e, 2) for e in trk_near.get(k, [])],
+                             **(lambda ve_pe: dict(track_vel_errs_ms=[round(e, 2) for e in ve_pe[0]], track_pred_errs_m={"%g" % h: [round(e, 2) for e in v] for h, v in ve_pe[1].items()}))(state_errs(k)),
                              track_maps=pc["maps"]))   # denominator of the track coverage (fused: in view of any receiver)
     g = np.array(g_all) if g_all else np.zeros((0, 4))
     off = [i for i, n in life.items() if on_car.get(i, 0) < n / 2]

@@ -63,6 +63,11 @@ def site_grids(logdir, scene_name, geos):
         z = np.load(path)
         if len(z["key"]) == len(key) and np.allclose(z["key"], key):
             return [(*z[f"o{k}"], STEP_M, z[f"g{k}"]) for k in range(len(geos))]
+        n = len(z["key"]) // 7   # a cache made for more receivers (e.g. the fused setup): take each asked receiver's own grid (7 values per geo)
+        if len(z["key"]) == 7 * n:
+            idx = [next((j for j in range(n) if np.allclose(z["key"][7 * j:7 * j + 7], key[7 * k:7 * k + 7])), None) for k in range(len(geos))]
+            if all(j is not None for j in idx):
+                return [(*z[f"o{j}"], STEP_M, z[f"g{j}"]) for j in idx]
     from sionna_channel import load_base
     scene = load_base(scene_name)
     grids = [los_grid(scene, *g) for g in geos]
