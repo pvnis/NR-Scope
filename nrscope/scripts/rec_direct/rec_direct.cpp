@@ -145,6 +145,7 @@ int main(int argc, char** argv)
     bool have_t0 = false;
     uhd::time_spec_t t0;
     uint64_t n_ovf = 0, n_seq = 0, n_gap = 0, gap_samps = 0, ring_full_samps = 0;
+    uint64_t n_restart = 0; int n_to_run = 0;   // receive timeouts: stream restarted, the hole zero-filled from the timestamps
     double timeout = setup + 2.0;
     auto t_last = std::chrono::steady_clock::now();
     int rc = 0;
@@ -178,10 +179,23 @@ int main(int argc, char** argv)
             want = spp * 64;
             for (size_t c = 0; c < nch; c++) bp[c] = scratch[c].data();
         }
+        static const double test_stall = getenv("REC_TEST_STALL_S") ? atof(getenv("REC_TEST_STALL_S")) : -1;   // test only: stop the stream once at this time
+        static bool stalled = false;
+        if (test_stall > 0 && !stalled && idx / rate > test_stall) { stalled = true; rx->issue_stream_cmd(uhd::stream_cmd_t(uhd::stream_cmd_t::STREAM_MODE_STOP_CONTINUOUS)); }
         size_t n = rx->recv(bp, want, md, timeout, false);
         timeout = 0.5;
 
-        if (md.error_code == uhd::rx_metadata_t::ERROR_CODE_TIMEOUT) { fprintf(stderr, "receive timeout\n"); rc = 1; break; }
+        if (md.error_code == uhd::rx_metadata_t::ERROR_CODE_TIMEOUT) {   // a stalled stream: restart it (up to 4 times in a row), else give up
+            if (!have_t0 || ++n_to_run > 4) { fprintf(stderr, "receive timeout\n"); rc = 1; break; }
+            n_restart++; fprintf(stderr, "receive timeout at %.1f s: restarting the stream (%d)\n", idx / rate, n_to_run);
+            try {   // timed (several channels in one streamer cannot start "now"); the hole is zero-filled from the timestamps
+                rx->issue_stream_cmd(uhd::stream_cmd_t(uhd::stream_cmd_t::STREAM_MODE_STOP_CONTINUOUS));
+                uhd::stream_cmd_t rs(uhd::stream_cmd_t::STREAM_MODE_START_CONTINUOUS);
+                rs.stream_now = false; rs.time_spec = usrp->get_time_now() + uhd::time_spec_t(0.2); rx->issue_stream_cmd(rs);
+            } catch (const std::exception& e) { fprintf(stderr, "stream restart failed: %s\n", e.what()); rc = 1; break; }
+            timeout = 1.5; continue;
+        }
+        n_to_run = 0;
         if (md.error_code == uhd::rx_metadata_t::ERROR_CODE_OVERFLOW) { if (md.out_of_sequence) n_seq++; else n_ovf++; }
         else if (md.error_code != uhd::rx_metadata_t::ERROR_CODE_NONE) { fprintf(stderr, "receive error: %s\n", md.strerror().c_str()); }
         if (n == 0) continue;
@@ -244,10 +258,10 @@ int main(int argc, char** argv)
     FILE* m = fopen((dir + "/meta.txt").c_str(), "w");
     fprintf(m, "center_hz %.0f\nrate_sps %.0f\ngain_db %.1f\nantenna %s\nchannels %s\nformat sc16 interleaved I/Q, one file per channel iq_ch<c>.sc16, one streamer (sample-aligned)\n"
                "samples_per_channel %llu\nrequested %llu\nt0_radio_s %.9f\nt0_wall_utc_s %.6f\noverflows %llu\nseq_errors %llu\ngaps %llu\ngap_samples_zero_filled %llu\n"
-               "ring_full_samples_dropped %llu\nwrite_error %d\n",
+               "ring_full_samples_dropped %llu\nwrite_error %d\nstream_restarts %llu\n",
         freq, rate, gain, ant.c_str(), chs.c_str(), (unsigned long long)idx, (unsigned long long)total, t0.get_real_secs(), wall_set + t0.get_real_secs(),
         (unsigned long long)n_ovf, (unsigned long long)n_seq, (unsigned long long)n_gap, (unsigned long long)gap_samps,
-        (unsigned long long)ring_full_samps, write_err.load());
+        (unsigned long long)ring_full_samps, write_err.load(), (unsigned long long)n_restart);
     fclose(m);
     if (su && sg) {
         std::string cmdl = "chown -R " + std::string(su) + ":" + std::string(sg) + " '" + dir + "'";
@@ -256,5 +270,6 @@ int main(int argc, char** argv)
     printf("done: %llu samples per channel (%.3f s), overflows %llu, seq_err %llu, gaps %llu (%llu samples zero-filled)\n",
         (unsigned long long)idx, idx / rate, (unsigned long long)n_ovf, (unsigned long long)n_seq,
         (unsigned long long)n_gap, (unsigned long long)gap_samps);
+    if (n_restart) printf("stream restarts %llu (receive timeouts; holes zero-filled, see gaps.csv)\n", (unsigned long long)n_restart);
     return rc || write_err ? 1 : 0;
 }

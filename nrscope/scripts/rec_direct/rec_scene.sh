@@ -122,12 +122,14 @@ t1=$(date +%s); echo "radio 1: streaming ($D)"
 # then everything stops with an error
 t2=""
 if [ -n "$RX2" ] && [ -n "$R2PID" ]; then
+  echo "radio 2: checking that $RX2 streams (GO comes once it does)"
   s0=0; while [ $(date +%s) -lt $((t1 + MARGIN + 30)) ]; do
     st=$(rx2 "d=\$(cat ~/isac_data/.rec4_new); [ \"\$d\" != \"$prev2\" ] && echo \$d \$(stat -c %s \$d/iq_ch0.sc16 2>/dev/null || echo 0); grep -q 'RESULT FAILED' ~/isac_data/rec_try_$NAME.log 2>/dev/null && echo FAILED")
     case "$st" in *FAILED*) echo "radio 2: FAILED on $RX2 (3 tries)"; break;; esac
     set -- $st; s=${2:-0}; D2=${1:-}
     [ "$s" -gt 0 ] && [ "$s0" -gt 0 ] && [ "$s" -gt "$s0" ] && { t2=$(date +%s); echo "radio 2: streaming on $RX2 ($D2)"; break; }
-    s0=$s; sleep 2
+    s0=$s; w=$(( $(date +%s) - t1 )); [ $((w % 10)) -lt 3 ] && echo "radio 2: waiting for $RX2 to stream (${w} s; gives up at $((MARGIN + 30)) s)${st:+, last seen: $st}"
+    sleep 2
   done
   if [ -z "$t2" ]; then kill $RP $LP 2>/dev/null; for p in $(pgrep -x "rec_direct.*"); do sudo -n kill -INT $p; done; stop_rx2
     say "ERROR: receiver 2 ($RX2) is not streaming (see ~/isac_data/rec_try_$NAME.log there): everything stopped, run again"; exit 1; fi
