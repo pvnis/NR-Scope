@@ -1,0 +1,6 @@
+# large per-run results, kept on the hosts only
+results/cer_s*_ours*/
+results/h2_ours/
+results/h3_ours/
+results/rdt_Cv/
+results_gnn_1dec/
